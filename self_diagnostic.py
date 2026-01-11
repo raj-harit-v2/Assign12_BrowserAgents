@@ -25,19 +25,24 @@ def run_diagnostic():
     action_log = []
     
     # Regex patterns for parsing log_step output
-    action_pattern = re.compile(r"  Action: (\w+)")
-    result_pattern = re.compile(r"  Result: (.+)")
+    # Handle optional Rich tags [b]...[/b] and potential ANSI codes
+    action_pattern = re.compile(r"Action:\s+(\w+)")
+    result_pattern = re.compile(r"Result:\s+(.+)")
     
     current_action = None
     
     for line in iter(process.stdout.readline, ""):
-        # Print live output so user can see progress
+        # Pring live output so user can see progress (stripping ANSI for safety if needed, but printing raw for now)
         print(line, end="")
         
+        # Clean line for regex matching (remove ANSI codes and Rich tags)
+        clean_line = re.sub(r'\[/?b\]', '', line)
+        clean_line = re.sub(r'\x1b\[[0-9;]*m', '', clean_line)
+        
         # Look for Results (they contain the actual action details)
-        result_match = result_pattern.search(line)
+        result_match = result_pattern.search(clean_line)
         if result_match:
-            content = result_match.group(1)
+            content = result_match.group(1).strip()
             
             # Pattern for input_text result:   Input <text> into index <index>
             if "Input" in content and "into index" in content:

@@ -33,9 +33,10 @@ EMBED_URL = "http://localhost:11434/api/embeddings"
 OLLAMA_CHAT_URL = "http://localhost:11434/api/chat"
 OLLAMA_URL = "http://localhost:11434/api/generate"
 EMBED_MODEL = "nomic-embed-text"
-GEMMA_MODEL = "gemma3:12b"
-PHI_MODEL = "phi4:latest"
+GEMMA_MODEL = "llama3:8b"
+PHI_MODEL = "llama3:8b"
 QWEN_MODEL = "qwen2.5:32b-instruct-q4_0 "
+print(f"GEMMA_MODEL={GEMMA_MODEL}, PHI_MODEL={PHI_MODEL}")
 CHUNK_SIZE = 256
 CHUNK_OVERLAP = 40
 MAX_CHUNK_LENGTH = 512  # characters

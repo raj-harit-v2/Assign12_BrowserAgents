@@ -1,0 +1,125 @@
+{
+  "page_structure": {
+    "total_interactive_elements": 8,
+    "categories": {
+      "navigation": 0,
+      "forms": 5,
+      "buttons": 3
+    }
+  },
+  "content": [
+    {
+      "type": "text",
+      "content": "Sign in to Google"
+    },
+    {
+      "type": "text",
+      "content": "What is his/her Date of Birth?"
+    },
+    {
+      "type": "text",
+      "content": "What is his/her email id?"
+    },
+    {
+      "type": "text",
+      "content": "What is his/her email id? *"
+    },
+    {
+      "type": "text",
+      "content": "Is he/she married?"
+    },
+    {
+      "type": "text",
+      "content": "Which course is he/she taking?"
+    },
+    {
+      "type": "interactive",
+      "element_type": "button",
+      "id": 11,
+      "text": "Choose",
+      "action": "click_element_by_index",
+      "category": "button"
+    },
+    {
+      "type": "interactive",
+      "element_type": "button",
+      "id": 10,
+      "text": "ERA",
+      "action": "click_element_by_index",
+      "category": "button"
+    },
+    {
+      "type": "text",
+      "content": "help and feedback"
+    },
+    {
+      "type": "text",
+      "content": "What course is he/her in?"
+    },
+    {
+      "type": "text",
+      "content": "What course is he/her in? *"
+    },
+    {
+      "type": "text",
+      "content": "What is the name of your Master?"
+    },
+    {
+      "type": "text",
+      "content": "Does this form look suspicious? Report"
+    },
+    {
+      "type": "section",
+      "content": "Additional Interactive Elements",
+      "level": 2
+    },
+    {
+      "type": "interactive",
+      "element_type": "text_input",
+      "id": 2,
+      "text": "Text Input",
+      "action": "input_text",
+      "category": "form"
+    },
+    {
+      "type": "interactive",
+      "element_type": "text_input",
+      "id": 3,
+      "text": "Text Input",
+      "action": "input_text",
+      "category": "form"
+    },
+    {
+      "type": "interactive",
+      "element_type": "checkbox",
+      "id": 5,
+      "text": "Toggle option (i16)",
+      "action": "click_element_by_index",
+      "category": "form"
+    },
+    {
+      "type": "interactive",
+      "element_type": "checkbox",
+      "id": 7,
+      "text": "Toggle option (i19)",
+      "action": "click_element_by_index",
+      "category": "form"
+    },
+    {
+      "type": "interactive",
+      "element_type": "checkbox",
+      "id": 9,
+      "text": "Toggle option (i22)",
+      "action": "click_element_by_index",
+      "category": "form"
+    },
+    {
+      "type": "interactive",
+      "element_type": "button",
+      "id": 1,
+      "text": "Learn more",
+      "action": "click_element_by_index",
+      "category": "button"
+    }
+  ]
+}

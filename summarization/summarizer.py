@@ -3,7 +3,10 @@ import os
 import json
 from pathlib import Path
 from utils.utils import log_step, log_error, log_json_block
-from google.genai.errors import ServerError
+try:
+    from google.generativeai import GenerationError as ServerError
+except ImportError:
+    ServerError = Exception
 import time
 from utils.utils import log_step, log_error, save_final_plan
 from agent.agentSession import SummarizerSnapshot

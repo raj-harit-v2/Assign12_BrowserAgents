@@ -1,6 +1,15 @@
 import json
 import re
-from json_repair import repair_json
+def repair_json(bad_json: str) -> str:
+    """Very simple JSON repair heuristic.
+    Replaces single quotes with double quotes and removes trailing commas.
+    This is not a full parser but works for typical LLM output issues.
+    """
+    import re
+    s = bad_json.replace("'", '"')
+    # Remove trailing commas before } or ]
+    s = re.sub(r",\s*([}\]])", r"\1", s)
+    return s
 
 class JsonParsingError(Exception):
     pass
@@ -60,7 +69,6 @@ def parse_llm_json(text: str, required_keys: list[str] = None, debug: bool = Fal
     raw_json = extract_json_block_balanced(text)
     if raw_json:
         try:
-            if debug: print(f"[DEBUG] Attempting auto-repair...")
             repaired = repair_json(raw_json)
             return _parse_and_validate(repaired, required_keys)
         except Exception:

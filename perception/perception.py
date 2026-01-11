@@ -4,10 +4,20 @@ import uuid
 import time
 from datetime import datetime
 from pathlib import Path
-from dotenv import load_dotenv
+try:
+    import google.generativeai as genai
+except ImportError:
+    # If the package is not installed, raise a clear error later when used
+    genai = None
 from typing import Optional
 
-from google.genai.errors import ServerError
+try:
+    from google.generativeai import GenerativeModel, GenerationResponse
+    from google.generativeai import GenerationConfig
+    from google.generativeai import GenerationError as ServerError
+except ImportError:
+    # Fallback if the package is not available or import path differs
+    ServerError = Exception
 
 from agent.agentSession import AgentSession, PerceptionSnapshot
 from utils.utils import log_step, log_error, log_json_block

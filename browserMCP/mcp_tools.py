@@ -136,6 +136,17 @@ def get_tools() -> list[Tool]:
                 "required": ["keys"]
             }
         ),
+        Tool(
+            name="type_at_focus",
+            description="Type text into the currently focused element (no index required). Useful after pressing Tab.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "Text to type"}
+                },
+                "required": ["text"]
+            }
+        ),
         
         # Scrolling
         Tool(
@@ -320,6 +331,9 @@ def get_tools() -> list[Tool]:
         )
     ]
 
+# Global tracking for unique IDs
+matched_ids = set()
+
 async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
     """Handle tool execution and return standardized response"""
     try:
@@ -351,17 +365,20 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             # Normalize URL before creating input object
             normalized_url = normalize_url(arguments["url"])
             input_obj = GoToUrlAction(url=normalized_url)
+            await ensure_browser_session() # Ensure it exists before navigation
             result = await execute_controller_action("go_to_url", input_obj)
             
             # Enhanced validation for go_to_url
             if result.success:
                 try:
+                    await ensure_browser_session()
                     browser_session = await get_browser_session()
-                    page = await browser_session.get_current_page()
-                    final_url = page.url
-                    
-                    if not validate_normalized_url(arguments["url"], final_url):
-                        return [{"type": "text", "text": f"[Error] Navigation failed. Requested: {arguments['url']}, Final URL: {final_url}"}]
+                    if browser_session:
+                        page = await browser_session.get_current_page()
+                        final_url = page.url
+                        
+                        if not validate_normalized_url(arguments["url"], final_url):
+                            return [{"type": "text", "text": f"[Error] Navigation failed. Requested: {arguments['url']}, Final URL: {final_url}"}]
                         
                 except Exception as e:
                     # If we can't validate, still return the original result
@@ -409,75 +426,66 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 def normalize_text(t):
                     if not t: return ""
                     import re
-                    return re.sub(r'[*:\s]+', ' ', str(t)).strip().lower()
+                    # Remove all non-alphanumeric (except spaces)
+                    t = re.sub(r'[^a-zA-Z0-9\s]', '', str(t))
+                    return re.sub(r'\s+', ' ', t).strip().lower()
 
                 norm_target_label = normalize_text(label)
+                norm_target_value = normalize_text(text)
+                
+                best_match = None
+                best_score = 0
                 
                 from rapidfuzz import process, fuzz
                 candidates = []
                 for i, item in enumerate(content):
                     if item.get("type") == "interactive":
-                        sources = []
-                        # 1. Primary attributes
-                        if item.get("text"): sources.append(item.get("text"))
-                        if item.get("placeholder"): sources.append(item.get("placeholder"))
-                        if item.get("ariaLabel"): sources.append(item.get("ariaLabel"))
+                        # Skip already matched IDs if they were successful
+                        # (But allow retrying if it's the same label)
+                        # if item["id"] in matched_ids: continue
                         
-                        # 2. Proximity - Treat each preceding text node as a separate candidate label
-                        # This prevents concatenating unrelated texts into a "super-label" that matches everything
-                        for j in range(max(0, i-3), i):
-                            prev = content[j]
-                            if prev.get("type") in ["text", "paragraph", "heading"] and prev.get("content"):
-                                clean_prev = prev.get("content").strip()
-                                if clean_prev:
-                                    sources.append(clean_prev)
+                        item_question = normalize_text(item.get("question", ""))
+                        item_option = normalize_text(item.get("option", ""))
+                        item_text = normalize_text(item.get("text", ""))
                         
-                        for src in sources:
-                            if src:
-                                candidates.append({
-                                    "norm_text": normalize_text(src),
-                                    "original_text": src,
-                                    "item": item
-                                })
-
-                best_match = None
-                match_score = "None"
-                match_result = (None, 0)
-                if candidates:
-                    # 1. Look for exact normalized matches
-                    exact = [c for c in candidates if c["norm_text"] == norm_target_label]
-                    if exact:
-                        best_match = exact[0]
-                        match_score = "Exact"
-                    else:
-                        # 2. Look for partial matches (target is in candidate)
-                        # CRITICAL FIX: Only accept partial match if candidate is not excessively long (noise)
-                        partial = []
-                        for c in candidates:
-                            if norm_target_label in c["norm_text"]:
-                                # Length heuristic: Candidate shouldn't be more than 3x the label (unless label is very short)
-                                if len(c["norm_text"]) < max(len(norm_target_label) * 3, 50):
-                                    partial.append(c)
+                        role = item.get("role", "").lower()
+                        tag = item.get("tag", "").lower()
+                        is_categorical = role in ["radio", "checkbox"] or tag in ["select"]
                         
-                        if partial:
-                            best_match = sorted(partial, key=lambda x: len(x["norm_text"]))[0]
-                            match_score = "Partial"
+                        score = 0
+                        # SCORING
+                        q_match = fuzz.ratio(norm_target_label, item_question)
+                        t_match = fuzz.ratio(norm_target_label, item_text)
+                        
+                        if is_categorical:
+                            o_match = fuzz.ratio(norm_target_value, item_option)
+                            # Primary: Exact question + Exact option
+                            if q_match > 85 and o_match > 85:
+                                score = 100 + (q_match + o_match)/2
+                            # Secondary: Text match (e.g. "Married Status: Yes")
+                            elif fuzz.ratio(norm_target_label + " " + norm_target_value, item_text) > 85:
+                                score = 95
+                            # Tertiary: Just question match (might be first option?)
+                            elif q_match > 85:
+                                score = 40 # Low priority
                         else:
-                            # 3. Fuzzy matching with stricter scorer and threshold
-                            choices = [c["norm_text"] for c in candidates]
-                            # token_sort_ratio ignores word order but requires high similarity
-                            match_result = process.extractOne(norm_target_label, choices, scorer=fuzz.token_sort_ratio)
-                            if match_result and match_result[1] > 80:
-                                best_match = next(c for c in candidates if c["norm_text"] == match_result[0])
-                                match_score = str(match_result[1])
+                            # For text inputs, just match the label/question
+                            score = max(q_match, t_match)
+                            
+                        if score > 70:
+                            candidates.append({"item": item, "score": score})
+                
+                if candidates:
+                    candidates.sort(key=lambda x: x["score"], reverse=True)
+                    best_match = candidates[0]["item"]
+                    best_score = candidates[0]["score"]
 
                 if best_match:
-                    item = best_match["item"]
-                    idx = item["id"]
-                    role = item.get("role", "").lower()
-                    tag = item.get("tag", "").lower()
+                    idx = best_match["id"]
+                    matched_ids.add(idx)
                     
-                    match_info = f"Matched '{label}' to '{best_match['original_text']}' (Score: {match_score}, ID: {idx})"
+                    role = best_match.get("role", "").lower()
+                    tag = best_match.get("tag", "").lower()
                     
                     if role in ["radio", "checkbox"] or tag in ["select"]:
                         if tag == "select":
@@ -485,14 +493,23 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                         else:
                             input_obj = ClickElementAction(index=idx)
                             result = await execute_controller_action("click_element_by_index", input_obj)
-                            return [{"type": "text", "text": f"[Ok] {match_info}. Clicked {role} element. Result: {result.content}"}]
+                            return [{"type": "text", "text": f"[Ok] Matched '{label}' -> '{text}' (Score: {best_score}). Clicked element {idx}."}]
                     
                     input_obj = InputTextAction(index=idx, text=text)
                     result = await execute_controller_action("input_text", input_obj)
-                    return [{"type": "text", "text": f"[Ok] {match_info}. Result: {result.content}"}]
-
+                    
+                    # Force persistence with Tab
+                    try:
+                        browser_session = await get_browser_session()
+                        if browser_session:
+                            page = await browser_session.get_current_page()
+                            await page.keyboard.press("Tab")
+                    except:
+                        pass
+                        
+                    return [{"type": "text", "text": f"[Ok] Matched '{label}' (Score: {best_score}). Input into element {idx}."}]
                 else:
-                    return [{"type": "text", "text": f"[Error] Could not find field matching label '{label}'"}]
+                    return [{"type": "text", "text": f"[Error] Could not find field matching label '{label}' with value '{text}'"}]
             except Exception as e:
                 return [{"type": "text", "text": f"Error: {str(e)}"}]
 
@@ -505,63 +522,93 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 enhanced_structure = await get_enhanced_page_json(browser_session)
                 content = enhanced_structure.get("content", [])
                 
-                best_match = None
-                match_text = ""
-                match_score = 0
-                from rapidfuzz import process, fuzz
+                def normalize_text(t):
+                    if not t: return ""
+                    import re
+                    return re.sub(r'[*:\s]+', ' ', str(t)).strip().lower()
+
+                norm_target_text = normalize_text(target_text)
+
+                interactive_items = [item for item in content if item.get("type") == "interactive"]
+
+                # Strict Mode Improvements:
+                # 1. Prioritize direct attributes (placeholder, aria-label, etc)
+                # 2. Filter out noisy proximity text (long strings)
+                # 3. Weighted fuzzing
                 
                 candidates = []
-                for i, item in enumerate(content):
-                    if item.get("type") == "interactive":
-                        item_text = item.get("text", "")
-                        
-                        # Check if item text is generic
-                        is_generic = any(g in item_text.lower() for g in ["your answer", "answer", "option"])
-                        
-                        if item_text:
-                            candidates.append((item_text, item))
-                        
-                        # Check proximity text
-                        if i > 0:
-                            prev_item = content[i-1]
-                            if prev_item.get("type") in ["text", "paragraph", "heading"] and prev_item.get("content"):
-                                label_text = prev_item.get("content")
-                                if not item_text or is_generic:
-                                    if item_text:
-                                        candidates.append((f"{label_text} {item_text}", item))
-                                    else:
-                                        candidates.append((label_text, item))
-                        
-                        # Check following content item
-                        if i < len(content) - 1:
-                            next_item = content[i+1]
-                            if next_item.get("type") in ["text", "paragraph", "heading"] and next_item.get("content"):
-                                label_text = next_item.get("content")
-                                if not item_text or is_generic:
-                                    if item_text:
-                                        candidates.append((f"{item_text} {label_text}", item))
-                                    else:
-                                        candidates.append((label_text, item))
+                for item in interactive_items:
+                    item_text = normalize_text(item.get("text", ""))
+                    placeholder = normalize_text(item.get("placeholder", ""))
+                    aria_label = normalize_text(item.get("ariaLabel", ""))
+                    title = normalize_text(item.get("title", ""))
+                    
+                    # PRIORITY SOURCES
+                    if item_text: candidates.append({"source": "text", "text": item_text, "item": item, "priority": True})
+                    if placeholder: candidates.append({"source": "placeholder", "text": placeholder, "item": item, "priority": True})
+                    if aria_label: candidates.append({"source": "aria-label", "text": aria_label, "item": item, "priority": True})
+                    if title: candidates.append({"source": "title", "text": title, "item": item, "priority": True})
+                    
+                    # PROXIMITY SOURCES (Only if priority sources don't exist OR are generic)
+                    is_generic = any(g in item_text.lower() for g in ["text input", "your answer", "answer", "option"]) or not item_text
+                    
+                    if is_generic:
+                        # Find position in content list
+                        for i, content_item in enumerate(content):
+                            found_match = False
+                            if content_item.get("type") == "interactive" and content_item.get("id") == item["id"]:
+                                # Look ahead and behind in content list (Google Forms often has label BEFORE)
+                                context_range = 5 # Increased from 3
+                                for j in range(max(0, i - context_range), min(len(content), i + context_range + 1)):
+                                    if i == j: continue
+                                    ctx = content[j]
+                                    if ctx.get("type") in ["text", "paragraph", "heading", "list_item"]:
+                                        ctx_text = normalize_text(ctx.get("content", ""))
+                                        # Filter out tiny or huge text
+                                        if 2 < len(ctx_text) < 300: # Increased limit
+                                            candidates.append({"source": "proximity", "text": ctx_text, "item": item, "priority": False})
+                                            found_match = True
+                                if found_match: break
                 
-                if candidates:
-                    # Sort candidates to prioritize exact text matches
-                    exact_matches = [c for c in candidates if target_text.lower() == c[0].lower()]
-                    if exact_matches:
-                        best_match = exact_matches[0][1]
-                        match_score = 100
-                        match_text = exact_matches[0][0]
+                # Deduplicate and count
+                from rapidfuzz import fuzz
+                print(f"[DEBUG] Target Label: '{target_text}' (Norm: '{norm_target_text}')")
+                print(f"[DEBUG] Candidates ({len(candidates)}):")
+                # (Print only unique candidates for brevity)
+                seen_candidates = set()
+                for c in candidates[:10]:
+                    key = f"{c['source']}:{c['text'][:30]}"
+                    if key not in seen_candidates:
+                        print(f"  - [{'PRIORITY' if c['priority'] else 'PROXIMITY'}] '{c['text'][:50]}' (Source: {c['source']})")
+                        seen_candidates.add(key)
+
+                # Matching logic
+                best_match = None
+                best_score = 0
+                
+                for cand in candidates:
+                    # Weighted matching: Priority sources get a boost
+                    score = fuzz.ratio(norm_target_text, cand["text"])
+                    if cand["priority"]:
+                        score += 15 # Boost direct matches
                     else:
-                        match_result = process.extractOne(target_text, [c[0] for c in candidates], scorer=fuzz.WRatio)
-                        if match_result and match_result[1] > 75:
-                            best_match = next(c[1] for c in candidates if c[0] == match_result[0])
-                            match_score = match_result[1]
-                            match_text = match_result[0]
+                        # If label is a subset of the candidate (common in Google Forms)
+                        if norm_target_text in cand["text"]:
+                            score = max(score, 90)
+                    
+                    if score > best_score and score > 70: # Lowered threshold slightly
+                        best_score = score
+                        best_match = cand
                 
                 if best_match:
-                    idx = best_match["id"]
+                    item = best_match["item"]
+                    idx = item["id"]
+                    print(f"[DEBUG] MATCH FOUND via {best_match['source']}: ID {idx} (Score: {best_score})")
+                    
+                    await ensure_browser_session()
                     input_obj = ClickElementAction(index=idx)
                     result = await execute_controller_action("click_element_by_index", input_obj)
-                    return [{"type": "text", "text": f"[Ok] Matched '{target_text}' to '{match_text}' (Score: {match_score}, ID: {idx}). Result: {result.content}"}]
+                    return [{"type": "text", "text": f"[Ok] Matched '{target_text}' to '{best_match['text']}' (Score: {best_score}, ID: {idx}). Result: {result.content}"}]
 
                 else:
                     return [{"type": "text", "text": f"[Error] Could not find button matching '{target_text}'"}]
@@ -573,6 +620,17 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             input_obj = SendKeysAction(keys=arguments["keys"])
             result = await execute_controller_action("send_keys", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
+            
+        elif name == "type_at_focus":
+            await ensure_browser_session()
+            browser_session = await get_browser_session()
+            page = await browser_session.get_current_page()
+            text = arguments["text"]
+            try:
+                await page.keyboard.type(text)
+                return [{"type": "text", "text": f"[Ok] Typed '{text}' into focused element"}]
+            except Exception as e:
+                return [{"type": "text", "text": f"[Error] Failed to type: {str(e)}"}]
             
         # Scrolling
         elif name == "scroll_down":

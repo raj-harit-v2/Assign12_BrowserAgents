@@ -113,10 +113,13 @@ class AgentLoop:
 
         log_json_block(" Decision Output", d_out)
 
-        self.code_variants = d_out["code_variants"]
-        self.next_step_id = d_out["next_step_id"]
+        self.code_variants = d_out.get("code_variants", [])
+        self.next_step_id = d_out.get("next_step_id", "ROOT")
 
-        for node in d_out["plan_graph"]["nodes"]:
+        plan_graph = d_out.get("plan_graph", {})
+        nodes = plan_graph.get("nodes", [])
+
+        for node in nodes:
             self.ctx.add_step(
                 step_id=node["id"],
                 description=node["description"],

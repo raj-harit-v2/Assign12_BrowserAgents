@@ -1,6 +1,7 @@
 import asyncio
 import json
-from browserMCP.browser import BrowserSession, BrowserProfile
+from browserMCP.browser.session import BrowserSession
+from browserMCP.browser.profile import BrowserProfile
 from browserMCP.mcp_utils.page_to_enhanced_json import get_enhanced_page_json
 
 async def dump_form():
