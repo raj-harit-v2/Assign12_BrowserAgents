@@ -25,7 +25,7 @@ async def ensure_browser_session():
             allowed_domains=None,
             highlight_elements=True,
             bypass_csp=True,
-            viewport_expansion=-1,
+            viewport_expansion=0,
             include_dynamic_attributes=True,
             keep_alive=True,  # Keep browser alive between commands
         )
@@ -128,6 +128,14 @@ def categorize_element(element) -> tuple[str, str, str]:
     element_type = element.attributes.get('type', '').lower()
     href = element.attributes.get('href', '')
     
+    # ARIA roles for divs and other elements
+    if role == 'radio':
+        return 'form', 'radio_button', 'click_element_by_index'
+    elif role == 'checkbox':
+        return 'form', 'checkbox', 'click_element_by_index'
+    elif role == 'button' or role == 'link':
+        return 'interactive', 'button' if role == 'button' else 'link', 'click_element_by_index'
+
     # Form elements
     if tag_name == 'input':
         if element_type in ['text', 'email', 'password', 'tel', 'url', 'search']:
@@ -244,10 +252,12 @@ async def filter_essential_interactive_elements(element_tree, strict_mode: bool 
         
         # STRICT MODE: Only allow essential form/navigation elements
         if strict_mode:
-            # Essential form elements only
-            if tag_name in ['input', 'textarea', 'select', 'button']:
+            # Essential form/interactive elements
+            role = element.attributes.get('role', '').lower()
+            if tag_name in ['input', 'textarea', 'select', 'button'] or \
+               role in ['radio', 'checkbox', 'listbox', 'combobox', 'option', 'textbox', 'button', 'link']:
                 # Skip generic buttons without clear purpose
-                if tag_name == 'button':
+                if tag_name == 'button' or role == 'button':
                     text = element.get_all_text_till_next_clickable_element().strip()
                     if not text or len(text) < 2:
                         continue
@@ -259,6 +269,10 @@ async def filter_essential_interactive_elements(element_tree, strict_mode: bool 
                 text = element.get_all_text_till_next_clickable_element().strip()
                 # Skip if it's just a logo/image link with no text
                 if not text and href.startswith('http'):
+                    continue
+                # Skip metadata/legal links
+                lower_text = text.lower()
+                if any(word in lower_text for word in ['report abuse', 'privacy', 'terms', 'security', 'about google', 'google forms']):
                     continue
                 essential_elements.append(element)
                 continue
@@ -313,6 +327,19 @@ def create_smart_description(element, category: str, element_type: str) -> str:
     name = element.attributes.get('name', '').strip()
     element_id = element.attributes.get('id', '').strip()
     href = element.attributes.get('href', '')
+    value = element.attributes.get('value', '').strip()
+    checked = element.attributes.get('checked', '')
+    
+    # Extra indicators for the agent
+    state_indicators = []
+    if value and len(value) > 0:
+        # Don't show value if it's too long or matches placeholder
+        if len(value) < 50 and value.lower() != placeholder.lower():
+            state_indicators.append(f"Value: '{value}'")
+    if checked == 'true':
+        state_indicators.append("Checked")
+    elif checked == 'false' and element.attributes.get('type') in ['radio', 'checkbox']:
+        state_indicators.append("Unchecked")
     
     # Special handling for dropdown elements
     if element_type == 'dropdown':
@@ -414,6 +441,10 @@ def create_smart_description(element, category: str, element_type: str) -> str:
         else:
             result = "Interactive element"
     
+    if state_indicators:
+        state_str = " [" + ", ".join(state_indicators) + "]"
+        result += state_str
+        
     return result
 
 async def create_structured_elements_output(element_tree, strict_mode: bool = False) -> StructuredElementsOutput:

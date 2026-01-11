@@ -22,7 +22,7 @@ class ModelManager:
         self.model_info = self.config["models"][self.text_model_key]
         self.model_type = self.model_info["type"]
 
-        # ✅ Gemini initialization with new library
+        # [Ok] Gemini initialization with new library
         if self.model_type == "gemini":
             api_key = os.getenv("GEMINI_API_KEY")
             self.client = genai.Client(api_key=api_key)
@@ -38,7 +38,7 @@ class ModelManager:
 
     async def _gemini_generate(self, prompt: str) -> str:
         try:
-            # ✅ CORRECT: Use truly async method
+            # [Ok] CORRECT: Use truly async method
             response = await self.client.aio.models.generate_content(
                 model=self.model_info["model"],
                 contents=prompt
@@ -46,15 +46,15 @@ class ModelManager:
             return response.text.strip()
 
         except ServerError as e:
-            # ✅ FIXED: Raise the exception instead of returning it
+            # [Ok] FIXED: Raise the exception instead of returning it
             raise e
         except Exception as e:
-            # ✅ Handle other potential errors
+            # [Ok] Handle other potential errors
             raise RuntimeError(f"Gemini generation failed: {str(e)}")
 
     async def _ollama_generate(self, prompt: str) -> str:
         try:
-            # ✅ Use aiohttp for truly async requests
+            # [Ok] Use aiohttp for truly async requests
             import aiohttp
             async with aiohttp.ClientSession() as session:
                 async with session.post(

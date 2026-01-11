@@ -6,7 +6,7 @@ mcp_servers:
   #   description: "Most used Math tools, including special string-int conversions, fibonacci, python sandbox, shell and sql related tools"
   - id: documents
     script: mcp_server_2.py
-    cwd: I:/TSAI/2025/EAG/Session 12/S12/mcp_servers
+    cwd: d:/A1_School_ai_25/001_My_proj_AI/Assign12_BrowserAgents/mcp_servers
     description: "Load, search and extract within webpages, local PDFs or other documents. Web and document specialist"
   # - id: websearch
   #   script: mcp_server_3.py

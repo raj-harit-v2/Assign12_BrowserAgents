@@ -4,16 +4,16 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-def log_step(title: str, payload=None, symbol: str = "🟢"):
-    print(f"\n[b]{symbol} {title}[/b]")
+def log_step(title: str, payload=None, symbol: str = ""):
+    print(f"\n[b]{symbol} {title}[/b]", flush=True)
     if payload:
         from pprint import pprint
         pprint(payload)
 
 def log_error(message: str, err: Exception = None):
-    print(f"\n[red]❌ {message}[/red]")
+    print(f"\n[red][Error] {message}[/red]", flush=True)
     if err:
-        print(f"[dim]{str(err)}[/dim]")
+        print(f"[dim]{str(err)}[/dim]", flush=True)
 
 def log_json_block(title: str, block):
     from rich.panel import Panel
@@ -52,7 +52,7 @@ def log_json_block(title: str, block):
         return "\n".join(lines)
 
     content = format_block(block)
-    panel = Panel(content, title=f"📌 {title}", title_align="left", border_style="cyan", expand=False)
+    panel = Panel(content, title=f" {title}", title_align="left", border_style="cyan", expand=False)
     console.print(panel)
 
 
@@ -78,7 +78,7 @@ def render_graph(graph, depth=1):
         text = str(text)
         return text if len(text) <= limit else text[:limit] + "..."
 
-    print("\n[bold yellow]🧠 Agent Step Graph (Depth {})[/bold yellow]".format(depth))
+    print("\n[bold yellow] Agent Step Graph (Depth {})[/bold yellow]".format(depth))
 
     table = Table(show_header=True, header_style="bold magenta", box=None)
     table.add_column("Step ID", style="cyan", no_wrap=True)
@@ -96,12 +96,12 @@ def render_graph(graph, depth=1):
         elif depth == 2:
             summary = desc
             if node.result:
-                summary += " ↳ [green]Has Result[/green]"
+                summary += "  [green]Has Result[/green]"
             if node.error:
-                summary += f" ⚠️ {truncate(node.error)}"
+                summary += f" [Warning] {truncate(node.error)}"
             if node.perception:
                 p = node.perception
-                status = f"🧠 goal={p.get('original_goal_achieved', False)} | summary={truncate(p.get('solution_summary', ''))}"
+                status = f" goal={p.get('original_goal_achieved', False)} | summary={truncate(p.get('solution_summary', ''))}"
                 summary += f" ({status})"
             table.add_row(node_id, node.type, node.status, truncate(summary))
 
@@ -137,7 +137,7 @@ def render_graph(graph, depth=1):
 
         if inline_lines:
             
-            console.print(Panel(Text.from_markup("\n".join(inline_lines)), title="📊 Plan Graph Structure", border_style="cyan", title_align="left"))
+            console.print(Panel(Text.from_markup("\n".join(inline_lines)), title=" Plan Graph Structure", border_style="cyan", title_align="left"))
 
 
 
@@ -156,7 +156,7 @@ def save_json_log(obj: dict, path: Path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(obj, f, indent=2)
-    print(f"\n\n[green]📝 Saved JSON log:[/green] {path}\n")
+    print(f"\n\n[green] Saved JSON log:[/green] {path}\n")
 
 def append_step_log(session_id: str, step_data: dict, base_dir: str = "memory/session_logs"):
     folder = get_log_folder(session_id, base_dir)
@@ -170,7 +170,7 @@ def append_step_log(session_id: str, step_data: dict, base_dir: str = "memory/se
     logs.append(step_data)
     with open(step_path, "w", encoding="utf-8") as f:
         json.dump(logs, f, indent=2)
-    print(f"[cyan]🔄 Step log updated:[/cyan] {step_path}")
+    print(f"[cyan][Refreshing] Step log updated:[/cyan] {step_path}")
 
 def save_final_plan(session_id: str, final_data: dict, base_dir: str = "memory/session_logs"):
     folder = get_log_folder(session_id, base_dir)

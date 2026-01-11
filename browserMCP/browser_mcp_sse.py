@@ -32,15 +32,15 @@ async def app(scope, receive, send):
     path = scope.get("path", "")
     method = scope.get("method", "GET")
     
-    print(f"🔍 Request: {method} {path}")  # Debug logging
+    print(f" Request: {method} {path}")  # Debug logging
     
     if path == "/sse" and method == "GET":
-        print("📡 Handling SSE connection")
+        print(" Handling SSE connection")
         try:
             async with transport.connect_sse(scope, receive, send) as streams:
                 await server.run(streams[0], streams[1], server.create_initialization_options())
         except Exception as e:
-            print(f"❌ SSE Error: {e}")
+            print(f"[Error] SSE Error: {e}")
             # Send error response
             await send({
                 "type": "http.response.start",
@@ -52,11 +52,11 @@ async def app(scope, receive, send):
                 "body": f"SSE Error: {str(e)}".encode(),
             })
     elif path == "/messages" and method == "POST":
-        print("📨 Handling POST message")
+        print(" Handling POST message")
         try:
             await transport.handle_post_message(scope, receive, send)
         except Exception as e:
-            print(f"❌ POST Error: {e}")
+            print(f"[Error] POST Error: {e}")
             # Send error response
             await send({
                 "type": "http.response.start",

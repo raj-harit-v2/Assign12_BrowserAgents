@@ -29,6 +29,7 @@ Your tasks:
 - Check memory and globals to see if the query is already solvable
 - Decide:
   - If solvable now → `route = "summarize"`
+  - If requires browser interaction (URL, web form, navigating sites) → `route = "browser"`
   - Else → `route = "decision"`
 
 ### Mode: `"step_result"`
@@ -74,7 +75,7 @@ Your tasks:
   "local_reasoning": "...",
   "last_tooluse_summary": "...",
   "solution_summary": "...",
-  "route": "summarize" | "decision",
+  "route": "summarize" | "decision" | "browser",
   "instruction_to_summarize": "..."   // only when route = "summarize"
 }
 ```
@@ -112,6 +113,11 @@ Examples:
   * OR tools failed repeatedly and further steps are unhelpful
   * In both cases, you must provide `instruction_to_summarize`
   * Summarization task does not requise complex mathematical operations that actually need calculator/tools.
+
+* Use `route = "browser"` when:
+  * The user explicitly provides a URL.
+  * The task involves filling out forms, navigating websites, or interacting with a browser.
+  * You need to "go to" a site or "open" a page.
 
 * Use `route = "decision"` when:
 

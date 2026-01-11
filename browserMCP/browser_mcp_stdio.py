@@ -44,7 +44,7 @@ async def generic_tool_handler(tool_name: str, ctx: Context, **kwargs) -> str:
         return str(result)
         
     except Exception as e:
-        return f"❌ Error executing tool '{tool_name}': {str(e)}"
+        return f"[Error] Error executing tool '{tool_name}': {str(e)}"
 
 # Now create individual tool functions - this is verbose but works with FastMCP
 @mcp.tool()
@@ -147,7 +147,7 @@ async def done(ctx: Context, success: bool, message: str = "") -> str:
     """Complete task - indicates if task is finished successfully or not"""
     return await generic_tool_handler("done", ctx, success=success, message=message)
 
-# ✅ Fixed screenshot tools - no Pydantic input models needed
+# [Ok] Fixed screenshot tools - no Pydantic input models needed
 @mcp.tool()
 async def get_session_snapshot(ctx: Context, include_screenshot: bool = False, include_overlays: bool = False) -> str:
     """Get current browser session snapshot with elements and optional clean screenshot"""

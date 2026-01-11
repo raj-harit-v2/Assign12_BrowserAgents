@@ -5,10 +5,16 @@ from typing import List, Dict
 from memory.memory_indexer import build_or_update_index, INDEX_BASE
 from rapidfuzz import process, fuzz
 import re
-import spacy
-nlp = spacy.load("en_core_web_sm")
+try:
+    import spacy
+    nlp = spacy.load("en_core_web_sm")
+except Exception:
+    # Silent fail - spacy/pydantic version conflicts or missing model
+    nlp = None
 
 def extract_named_entities(text: str) -> set:
+    if not nlp:
+        return set()
     doc = nlp(text)
     return {ent.text.lower() for ent in doc.ents if ent.label_ in {"GPE", "ORG", "PERSON"}}
 

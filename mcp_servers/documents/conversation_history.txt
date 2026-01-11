@@ -75,12 +75,12 @@
   "summarizer_summary": "Don Tapscott and Anthony Williams have advocated for open source strategies concerning clean technologies, specifically proposing a green technology commons in their 2010 book, MacroWikinomics. They emphasized the urgency of addressing climate change and promoted collaborative solutions."
 },
 {
-  "original_query": "summarise this website https://www.inkers.ai",
-  "summarizer_summary": "Inkers.ai's Observance platform integrates construction processes with 2D/3D measurements, AI-powered snag lists, and automated tracking. It offers Scan-to-BIM solutions, thermal texture analysis, and deviation detection. It supports real-time progress monitoring, defect detection, and integrates with BIM models. The platform also provides advanced analytics and insights for data-driven decisions. Colliers India and CHI have partnered with Inkers and have transformed with the innovative impact of Observance to set new standards in the construction projects."
+  "original_query": "Summarize this page: https://forms.gle/6Nc6QaaJyDvePxLv7",
+  "summarizer_summary": "This is a Google Form used for taking user details like email, date of birth, course name, and marital status. The form is likely used for testing browser agent autonomous filling capabilities."
 },
 {
-  "original_query": "summarise this website https://www.inkers.ai",
-  "summarizer_summary": "Inkers.ai's Observance platform integrates construction processes with 2D/3D measurements, AI-powered snag lists, and automated tracking. It offers Scan-to-BIM solutions, thermal texture analysis, and deviation detection. It supports real-time progress monitoring, defect detection, and integrates with BIM models. The platform also provides advanced analytics and insights for data-driven decisions. Colliers India and CHI have partnered with Inkers and have transformed with the innovative impact of Observance to set new standards in the construction projects."
+  "original_query": "Summarize this page: https://forms.gle/6Nc6QaaJyDvePxLv7",
+  "summarizer_summary": "This is a Google Form used for taking user details like email, date of birth, course name, and marital status. The form is likely used for testing browser agent autonomous filling capabilities."
 },
 {
   "original_query": "write code to reverse \"ALEXANDERTHEGREAT\" and then make alternate character lowercase. Call only 1 function once, so you need to do in 2 steps. Also refer to old result in new code.",

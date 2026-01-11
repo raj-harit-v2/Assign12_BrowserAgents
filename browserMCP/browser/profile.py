@@ -682,7 +682,7 @@ class BrowserProfile(BrowserConnectArgs, BrowserLaunchPersistentContextArgs, Bro
 			if singleton_lock.exists():
 				singleton_lock.unlink()
 				logger.warning(
-					f'⚠️ Multiple chrome processes may be trying to share user_data_dir={self.user_data_dir} which can lead to crashes and profile data corruption!'
+					f'[Warning] Multiple chrome processes may be trying to share user_data_dir={self.user_data_dir} which can lead to crashes and profile data corruption!'
 				)
 
 		if self.downloads_dir:
@@ -700,9 +700,9 @@ class BrowserProfile(BrowserConnectArgs, BrowserLaunchPersistentContextArgs, Bro
 	# 	for extension_id in self.extension_ids_to_preinstall:
 	# 		extension_path = extensions_dir / f'{extension_id}.crx'
 	# 		if extension_path.exists():
-	# 			logger.warning(f'⚠️ Extension {extension_id} is already installed, skipping preinstall.')
+	# 			logger.warning(f'[Warning] Extension {extension_id} is already installed, skipping preinstall.')
 	# 		else:
-	# 			logger.info(f'🔍 Preinstalling extension {extension_id}...')
+	# 			logger.info(f' Preinstalling extension {extension_id}...')
 	# 			# TODO: copy this from ArchiveBox implementation
 
 	def detect_display_configuration(self) -> None:

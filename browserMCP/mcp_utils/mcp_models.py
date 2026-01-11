@@ -32,14 +32,14 @@ class SuccessOutput(BaseModel):
 class SnapshotOutput(BaseModel):
     success: bool
     elements: Optional[str] = None
-    screenshot_path: Optional[str] = None  # ✅ File path instead of base64
-    screenshot_info: Optional[str] = None  # ✅ Descriptive info
+    screenshot_path: Optional[str] = None  # [Ok] File path instead of base64
+    screenshot_info: Optional[str] = None  # [Ok] Descriptive info
     error: Optional[str] = None
 
 class ScreenshotOutput(BaseModel):
     success: bool
-    screenshot_path: Optional[str] = None  # ✅ Now clearly a file path
-    screenshot_info: Optional[str] = None  # ✅ Additional metadata
+    screenshot_path: Optional[str] = None  # [Ok] Now clearly a file path
+    screenshot_info: Optional[str] = None  # [Ok] Additional metadata
     error: Optional[str] = None
 
 class ElementsOutput(BaseModel):

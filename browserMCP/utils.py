@@ -79,7 +79,7 @@ class SignalHandler:
 			if self.is_windows:
 				# On Windows, use simple signal handling with immediate exit on Ctrl+C
 				def windows_handler(sig, frame):
-					print('\n\n🛑 Got Ctrl+C. Exiting immediately on Windows...\n', file=stderr)
+					print('\n\n[Stopped] Got Ctrl+C. Exiting immediately on Windows...\n', file=stderr)
 					# Run the custom exit callback if provided
 					if self.custom_exit_callback:
 						self.custom_exit_callback()
@@ -136,7 +136,7 @@ class SignalHandler:
 					logger.error(f'Error in exit callback: {e}')
 
 		# Force immediate exit - more reliable than sys.exit()
-		print('\n\n🛑  Got second Ctrl+C. Exiting immediately...\n', file=stderr)
+		print('\n\n[Stopped]  Got second Ctrl+C. Exiting immediately...\n', file=stderr)
 
 		# Reset terminal to a clean state by sending multiple escape sequences
 		# Order matters for terminal resets - we try different approaches
@@ -210,7 +210,7 @@ class SignalHandler:
 		global _exiting
 		if not _exiting:
 			_exiting = True
-			print('\n\n🛑 SIGTERM received. Exiting immediately...\n\n', file=stderr)
+			print('\n\n[Stopped] SIGTERM received. Exiting immediately...\n\n', file=stderr)
 
 			# Call custom exit callback if provided
 			if self.custom_exit_callback:
@@ -267,7 +267,7 @@ class SignalHandler:
 
 		try:  # escape code is to blink the ...
 			print(
-				f'➡️  Press {green}[Enter]{reset} to resume or {red}[Ctrl+C]{reset} again to exit{blink}...{unblink} ',
+				f'  Press {green}[Enter]{reset} to resume or {red}[Ctrl+C]{reset} again to exit{blink}...{unblink} ',
 				end='',
 				flush=True,
 				file=stderr,

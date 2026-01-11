@@ -44,7 +44,7 @@ def truncate_url(s: str, max_len: int | None = None) -> str:
 	"""Truncate/pretty-print a URL with a maximum length, removing the protocol and www. prefix"""
 	s = s.replace('https://', '').replace('http://', '').replace('www.', '')
 	if max_len is not None and len(s) > max_len:
-		return s[:max_len] + '…'
+		return s[:max_len] + ''
 	return s
 
 
@@ -210,26 +210,37 @@ class BrowserSession(BaseModel):
 
 	async def stop(self) -> None:
 		if not self.browser_profile.keep_alive:
-			logger.info('🛑 Shutting down browser...')
+			logger.info('[Stopped] Shutting down browser...')
 			if self.browser_context:
 				try:
 					await self.browser_context.close()
 				except Exception as e:
-					logger.debug(f'❌ Error closing playwright BrowserContext {self.browser_context}: {type(e).__name__}: {e}')
+					logger.debug(f' BrowserContext close error (likely already closed): {e}')
 
 			if self.browser:
 				try:
 					await self.browser.close()
 				except Exception as e:
-					logger.debug(f'❌ Error closing playwright Browser {self.browser}: {type(e).__name__}: {e}')
+					logger.debug(f' Browser close error: {e}')
+
+			if self.playwright:
+				try:
+					await self.playwright.stop()
+				except:
+					pass
 
 			# kill the chrome subprocess if we were the ones that started it
 			if self.chrome_pid:
 				try:
-					psutil.Process(pid=self.chrome_pid).terminate()
+					import psutil
+					p = psutil.Process(pid=self.chrome_pid)
+					if p.is_running():
+						p.terminate()
+						await asyncio.sleep(0.1)
+						if p.is_running():
+							p.kill()
 				except Exception as e:
-					if 'NoSuchProcess' not in type(e).__name__:
-						logger.debug(f'❌ Error terminating chrome subprocess pid={self.chrome_pid}: {type(e).__name__}: {e}')
+					logger.debug(f' Subprocess termination handled: {e}')
 
 	async def close(self) -> None:
 		"""Shortcut for self.stop()"""
@@ -270,10 +281,10 @@ class BrowserSession(BaseModel):
 			)
 			# we could automatically relaunch the browser process with that arg added here, but they may have tabs open they dont want to lose
 			self.cdp_url = self.cdp_url or f'http://localhost:{debug_port}/'
-			logger.info(f'🌎 Connecting to existing chromium process: pid={self.chrome_pid} on {self.cdp_url}')
+			logger.info(f'[Browser] Connecting to existing chromium process: pid={self.chrome_pid} on {self.cdp_url}')
 
 		if self.wss_url:
-			logger.info(f'🌎 Connecting to remote chromium playwright node.js server over WSS: {self.wss_url}')
+			logger.info(f'[Browser] Connecting to remote chromium playwright node.js server over WSS: {self.wss_url}')
 			self.browser = self.browser or await self.playwright.chromium.connect(
 				self.wss_url,
 				**self.browser_profile.kwargs_for_connect().model_dump(),
@@ -282,7 +293,7 @@ class BrowserSession(BaseModel):
 			if self.browser_profile.keep_alive is None:
 				self.browser_profile.keep_alive = True
 		elif self.cdp_url:
-			logger.info(f'🌎 Connecting to remote chromium browser over CDP: {self.cdp_url}')
+			logger.info(f'[Browser] Connecting to remote chromium browser over CDP: {self.cdp_url}')
 			self.browser = self.browser or await self.playwright.chromium.connect_over_cdp(
 				self.cdp_url,
 				**self.browser_profile.kwargs_for_connect().model_dump(),
@@ -300,7 +311,7 @@ class BrowserSession(BaseModel):
 	async def setup_browser_context(self) -> None:
 		# if we have a browser_context but no browser, use the browser from the context
 		if self.browser_context:
-			logger.info(f'🌎 Using existing user-provided browser_context and browser: {self.browser_context}')
+			logger.info(f'[Browser] Using existing user-provided browser_context and browser: {self.browser_context}')
 			self.browser = self.browser or self.browser_context.browser
 			# dont default to closing the browser when the BrowserSession is over if we are passed an external browser
 			if self.browser_profile.keep_alive is None:
@@ -313,7 +324,7 @@ class BrowserSession(BaseModel):
 		if self.browser and not self.browser_context:
 			if self.browser.contexts:
 				self.browser_context = self.browser.contexts[0]
-				logger.info(f'🌎 Using first browser_context available in user-provided browser: {self.browser_context}')
+				logger.info(f'[Browser] Using first browser_context available in user-provided browser: {self.browser_context}')
 			else:
 				self.browser_context = await self.browser.new_context(
 					**self.browser_profile.kwargs_for_new_context().model_dump()
@@ -323,12 +334,12 @@ class BrowserSession(BaseModel):
 					if self.browser_profile.storage_state
 					else ''
 				)
-				logger.info(f'🌎 Created new empty browser_context in existing browser{storage_info}: {self.browser_context}')
+				logger.info(f'[Browser] Created new empty browser_context in existing browser{storage_info}: {self.browser_context}')
 
 		# if we still have no browser_context by now, launch a new local one using launch_persistent_context()
 		if not self.browser_context:
 			logger.info(
-				f'🌎 Launching local {str(type(self.playwright).__module__).split(".")[0]} {self.browser_profile.channel.name.lower()} browser with user_data_dir={self.browser_profile.user_data_dir or "None (incognito)"}'
+				f'[Browser] Launching local {str(type(self.playwright).__module__).split(".")[0]} {self.browser_profile.channel.name.lower()} browser with user_data_dir={self.browser_profile.user_data_dir or "None (incognito)"}'
 			)
 			if not self.browser_profile.user_data_dir:
 				# if no user_data_dir is provided, launch an incognito context with no persistent user_data_dir
@@ -359,7 +370,7 @@ class BrowserSession(BaseModel):
 						# 	)
 
 						logger.warning(
-							f'🚨 Found potentially conflicting Chrome process pid={proc.info["pid"]} already running with the same user_data_dir={self.browser_profile.user_data_dir}'
+							f' Found potentially conflicting Chrome process pid={proc.info["pid"]} already running with the same user_data_dir={self.browser_profile.user_data_dir}'
 						)
 						# use shutil to recursively copy the user_data_dir to a new location
 						# shutil.copytree(
@@ -387,7 +398,7 @@ class BrowserSession(BaseModel):
 		new_chrome_procs = [proc for proc in new_child_procs if 'Helper' not in proc.name() and proc.status() == 'running']
 		if new_chrome_procs and not self.chrome_pid:
 			self.chrome_pid = new_chrome_procs[0].pid
-			logger.debug(f' ↳ Spawned chrome subprocess: pid={self.chrome_pid} {" ".join(new_chrome_procs[0].cmdline())}')
+			logger.debug(f'  Spawned chrome subprocess: pid={self.chrome_pid} {" ".join(new_chrome_procs[0].cmdline())}')
 			# default to closing the browser ourselves when the BrowserSession is over if we launched it ourselves
 			if self.browser_profile.keep_alive is None:
 				self.browser_profile.keep_alive = False
@@ -397,7 +408,7 @@ class BrowserSession(BaseModel):
 			assert self.browser.is_connected(), (
 				f'Browser is not connected, did the browser process crash or get killed? (connection method: {connection_method})'
 			)
-			logger.debug(f'🌎 {connection_method} Browser connected: v{self.browser.version}')
+			logger.debug(f'[Browser] {connection_method} Browser connected: v{self.browser.version}')
 		assert self.browser_context, f'BrowserContext {self.browser_context} is not set up'
 
 		return self.browser_context
@@ -424,12 +435,12 @@ class BrowserSession(BaseModel):
 		if pages:
 			foreground_page = pages[0]
 			logger.debug(
-				f'📜 Found {len(pages)} existing pages in browser, agent will start focused on Tab [{pages.index(foreground_page)}]: {foreground_page.url}'
+				f' Found {len(pages)} existing pages in browser, agent will start focused on Tab [{pages.index(foreground_page)}]: {foreground_page.url}'
 			)
 		else:
 			foreground_page = await self.browser_context.new_page()
 			pages = [foreground_page]
-			logger.debug('📄 Opened new page in empty fresh browser context...')
+			logger.debug(' Opened new page in empty fresh browser context...')
 
 		self.agent_current_page = self.agent_current_page or foreground_page
 		self.human_current_page = self.human_current_page or foreground_page
@@ -446,8 +457,8 @@ class BrowserSession(BaseModel):
 			# Log before and after for debugging
 			if old_foreground.url != new_page.url:
 				logger.info(
-					f'👁️ Foregound tab changed by human from [{old_tab_idx}]{truncate_url(old_foreground.url, 22) if old_foreground else "about:blank"} '
-					f'➡️ [{new_tab_idx}]{truncate_url(new_page.url, 22)} '
+					f'[Eye] Foregound tab changed by human from [{old_tab_idx}]{truncate_url(old_foreground.url, 22) if old_foreground else "about:blank"} '
+					f' [{new_tab_idx}]{truncate_url(new_page.url, 22)} '
 					f'(agent will stay on [{self.browser_context.pages.index(self.agent_current_page)}]{truncate_url(self.agent_current_page.url, 22)})'
 				)
 			return new_page.url
@@ -487,7 +498,7 @@ class BrowserSession(BaseModel):
 		for page in self.browser_context.pages:
 			if not page.url.startswith('chrome-extension://') and not page.url.startswith('chrome://') and not page.is_closed():
 				await page.evaluate(update_tab_focus_script)
-				# logger.debug(f'👁️ Added visibility listener to existing tab: {page.url}')
+				# logger.debug(f'[Eye] Added visibility listener to existing tab: {page.url}')
 
 	async def setup_viewport_sizing(self) -> None:
 		"""Resize any existing page viewports to match the configured size"""
@@ -498,7 +509,7 @@ class BrowserSession(BaseModel):
 		# First, set the viewport size on any existing pages
 		viewport = self.browser_profile.viewport
 		logger.debug(
-			'📐 Setting up viewport options: '
+			'[Viewport] Setting up viewport options: '
 			+ f'headless={self.browser_profile.headless} '
 			+ (f'viewport={viewport["width"]}x{viewport["height"]}px ' if viewport else '(no viewport) ')
 			+ (
@@ -612,11 +623,11 @@ class BrowserSession(BaseModel):
                 """
 			)
 		except Exception as e:
-			logger.debug(f'⚠  Failed to remove highlights (this is usually ok): {type(e).__name__}: {e}')
+			logger.debug(f'  Failed to remove highlights (this is usually ok): {type(e).__name__}: {e}')
 			# Don't raise the error since this is not critical functionality
 
 	@require_initialization
-	async def get_dom_element_by_index(self, index: int) -> Any | None:
+	async def get_dom_element_by_index(self, index: str | int) -> Any | None:
 		"""Get DOM element by index."""
 		selector_map = await self.get_selector_map()
 		return selector_map.get(index)
@@ -673,7 +684,7 @@ class BrowserSession(BaseModel):
 				await page.keyboard.type(text)
 
 		except Exception as e:
-			logger.debug(f'❌  Failed to input text into element: {repr(element_node)}. Error: {str(e)}')
+			logger.debug(f'[Error]  Failed to input text into element: {repr(element_node)}. Error: {str(e)}')
 			raise BrowserError(f'Failed to input text into index {element_node.highlight_index}')
 
 	@time_execution_async('--click_element_node')
@@ -708,7 +719,7 @@ class BrowserSession(BaseModel):
 						)
 						download_path = os.path.join(self.browser_profile.save_downloads_path, unique_filename)
 						await download.save_as(download_path)
-						logger.debug(f'⬇️  Download triggered. Saved file to: {download_path}')
+						logger.debug(f'  Download triggered. Saved file to: {download_path}')
 						return download_path
 					except TimeoutError:
 						# If no download is triggered, treat as normal click
@@ -749,7 +760,7 @@ class BrowserSession(BaseModel):
 			except TimeoutError:
 				# page.title() can hang forever on tabs that are crashed/disappeared/about:blank
 				# we dont want to try automating those tabs because they will hang the whole script
-				logger.debug('⚠  Failed to get tab info for tab #%s: %s (ignoring)', page_id, page.url)
+				logger.debug('  Failed to get tab info for tab #%s: %s (ignoring)', page_id, page.url)
 				tab_info = TabInfo(page_id=page_id, url='about:blank', title='ignore this tab and do not use it')
 			tabs_info.append(tab_info)
 
@@ -996,7 +1007,7 @@ class BrowserSession(BaseModel):
 			page.remove_listener('request', on_request)
 			page.remove_listener('response', on_response)
 
-		logger.debug(f'⚖️  Network stabilized for {self.browser_profile.wait_for_network_idle_page_load_time} seconds')
+		logger.debug(f'  Network stabilized for {self.browser_profile.wait_for_network_idle_page_load_time} seconds')
 
 	async def _wait_for_page_and_frames_load(self, timeout_overwrite: float | None = None):
 		"""
@@ -1017,7 +1028,7 @@ class BrowserSession(BaseModel):
 		except URLNotAllowedError as e:
 			raise e
 		except Exception:
-			logger.warning('⚠️  Page load failed, continuing...')
+			logger.warning('[Warning]  Page load failed, continuing...')
 			pass
 
 		# Calculate remaining time to meet minimum WAIT_TIME
@@ -1049,7 +1060,7 @@ class BrowserSession(BaseModel):
 					# glob patterns are very easy to mess up and match too many domains by accident
 					# e.g. if you only need to access gmail, don't use *.google.com because an attacker could convince the agent to visit a malicious doc
 					# on docs.google.com/s/some/evil/doc to set up a prompt injection attack
-					f"⚠️ Allowing agent to visit {domain} based on allowed_domains=['{glob}', ...]. Set allowed_domains=['{domain}', ...] explicitly to avoid matching too many domains!"
+					f"[Warning] Allowing agent to visit {domain} based on allowed_domains=['{glob}', ...]. Set allowed_domains=['{domain}', ...] explicitly to avoid matching too many domains!"
 				)
 				_GLOB_WARNING_SHOWN = True
 
@@ -1094,17 +1105,17 @@ class BrowserSession(BaseModel):
 
 			return False
 		except Exception as e:
-			logger.error(f'⛔️  Error checking URL allowlist: {type(e).__name__}: {e}')
+			logger.error(f'[Forbidden]  Error checking URL allowlist: {type(e).__name__}: {e}')
 			return False
 
 	async def _check_and_handle_navigation(self, page: Page) -> None:
 		"""Check if current page URL is allowed and handle if not."""
 		if not self._is_url_allowed(page.url):
-			logger.warning(f'⛔️  Navigation to non-allowed URL detected: {page.url}')
+			logger.warning(f'[Forbidden]  Navigation to non-allowed URL detected: {page.url}')
 			try:
 				await self.go_back()
 			except Exception as e:
-				logger.error(f'⛔️  Failed to go back after detecting non-allowed URL: {str(e)}')
+				logger.error(f'[Forbidden]  Failed to go back after detecting non-allowed URL: {str(e)}')
 			raise URLNotAllowedError(f'Navigation to non-allowed URL: {page.url}')
 
 	async def navigate_to(self, url: str):
@@ -1133,7 +1144,7 @@ class BrowserSession(BaseModel):
 			# await self._wait_for_page_and_frames_load(timeout_overwrite=1.0)
 		except Exception as e:
 			# Continue even if its not fully loaded, because we wait later for the page to load
-			logger.debug(f'⏮️  Error during go_back: {e}')
+			logger.debug(f'  Error during go_back: {e}')
 
 	async def go_forward(self):
 		"""Navigate the agent's tab forward in browser history"""
@@ -1142,7 +1153,7 @@ class BrowserSession(BaseModel):
 			await page.go_forward(timeout=10, wait_until='domcontentloaded')
 		except Exception as e:
 			# Continue even if its not fully loaded, because we wait later for the page to load
-			logger.debug(f'⏭️  Error during go_forward: {e}')
+			logger.debug(f'  Error during go_forward: {e}')
 
 	async def close_current_tab(self):
 		"""Close the current tab that the agent is working with.
@@ -1159,7 +1170,7 @@ class BrowserSession(BaseModel):
 		try:
 			await self.agent_current_page.close()
 		except Exception as e:
-			logger.debug(f'⛔️  Error during close_current_tab: {e}')
+			logger.debug(f'[Forbidden]  Error during close_current_tab: {e}')
 
 		# Clear agent's reference to the closed tab
 		self.agent_current_page = None
@@ -1306,7 +1317,7 @@ class BrowserSession(BaseModel):
 			# Test if page is still accessible
 			await page.evaluate('1')
 		except Exception as e:
-			logger.debug(f'👋  Current page is no longer accessible: {type(e).__name__}: {e}')
+			logger.debug(f'  Current page is no longer accessible: {type(e).__name__}: {e}')
 			raise BrowserError('Browser closed: no valid pages available')
 
 		try:
@@ -1357,7 +1368,7 @@ class BrowserSession(BaseModel):
 
 			return self.browser_state_summary
 		except Exception as e:
-			logger.error(f'❌  Failed to update state: {e}')
+			logger.error(f'[Error]  Failed to update state: {e}')
 			# Return last known good state if available
 			if hasattr(self, 'browser_state_summary'):
 				return self.browser_state_summary
@@ -1616,7 +1627,7 @@ class BrowserSession(BaseModel):
 					return element_handle
 				return None
 		except Exception as e:
-			logger.error(f'❌  Failed to locate element: {str(e)}')
+			logger.error(f'[Error]  Failed to locate element: {str(e)}')
 			return None
 
 	@time_execution_async('--get_locate_element_by_xpath')
@@ -1636,7 +1647,7 @@ class BrowserSession(BaseModel):
 				return element_handle
 			return None
 		except Exception as e:
-			logger.error(f'❌  Failed to locate element by XPath {xpath}: {str(e)}')
+			logger.error(f'[Error]  Failed to locate element by XPath {xpath}: {str(e)}')
 			return None
 
 	@time_execution_async('--get_locate_element_by_css_selector')
@@ -1656,7 +1667,7 @@ class BrowserSession(BaseModel):
 				return element_handle
 			return None
 		except Exception as e:
-			logger.error(f'❌  Failed to locate element by CSS selector {css_selector}: {str(e)}')
+			logger.error(f'[Error]  Failed to locate element by CSS selector {css_selector}: {str(e)}')
 			return None
 
 	@time_execution_async('--get_locate_element_by_text')
@@ -1694,7 +1705,7 @@ class BrowserSession(BaseModel):
 				await element_handle.scroll_into_view_if_needed()
 			return element_handle
 		except Exception as e:
-			logger.error(f"❌  Failed to locate element by text '{text}': {str(e)}")
+			logger.error(f"[Error]  Failed to locate element by text '{text}': {str(e)}")
 			return None
 
 	@require_initialization
@@ -1750,7 +1761,7 @@ class BrowserSession(BaseModel):
 				await page.keyboard.type(text)
 
 		except Exception as e:
-			logger.debug(f'❌  Failed to input text into element: {repr(element_node)}. Error: {str(e)}')
+			logger.debug(f'[Error]  Failed to input text into element: {repr(element_node)}. Error: {str(e)}')
 			raise BrowserError(f'Failed to input text into index {element_node.highlight_index}')
 
 	@require_initialization
@@ -1865,7 +1876,7 @@ class BrowserSession(BaseModel):
 		return pixels_above, pixels_below
 
 	async def _scroll_container(self, pixels: int) -> None:
-		"""Scroll the element that truly owns vertical scroll.Starts at the focused node ➜ climbs to the first big, scroll-enabled ancestor otherwise picks the first scrollable element or the root, then calls `element.scrollBy` (or `window.scrollBy` for the root) by the supplied pixel value."""
+		"""Scroll the element that truly owns vertical scroll.Starts at the focused node -> climbs to the first big, scroll-enabled ancestor otherwise picks the first scrollable element or the root, then calls `element.scrollBy` (or `window.scrollBy` for the root) by the supplied pixel value."""
 
 		# An element can *really* scroll if: overflow-y is auto|scroll|overlay, it has more content than fits, its own viewport is not a postage stamp (more than 50 % of window).
 		SMART_SCROLL_JS = """(dy) => {

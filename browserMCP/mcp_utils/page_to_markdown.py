@@ -29,7 +29,14 @@ async def get_comprehensive_page_markdown(browser_session) -> str:
         browser_session.browser_profile.viewport_expansion = original_viewport
     
     # Get accessibility tree for content structure
-    ax_tree = await page.accessibility.snapshot(interesting_only=True)
+    ax_tree = {}
+    if hasattr(page, 'accessibility'):
+        try:
+            ax_tree = await page.accessibility.snapshot(interesting_only=True)
+        except Exception as e:
+            print(f"[Warning] Warning: Could not get accessibility snapshot in markdown: {e}")
+    else:
+        print("[Warning] Warning: Page object does not have 'accessibility' attribute in markdown")
     
     # Get enhanced DOM data for better matching
     dom_data = await page.evaluate("""

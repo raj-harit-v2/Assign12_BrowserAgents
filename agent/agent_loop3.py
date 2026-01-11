@@ -1,4 +1,5 @@
 import uuid
+import asyncio
 from datetime import datetime
 
 from perception.perception import Perception, build_perception_input
@@ -8,6 +9,7 @@ from agent.contextManager import ContextManager
 from agent.agentSession import AgentSession
 from memory.memory_search import MemorySearch
 from action.execute_step import execute_step_with_mode
+from agent.browser_agent import BrowserAgent
 from utils.utils import log_step, log_error, save_final_plan, log_json_block
 
 class Route:
@@ -24,28 +26,57 @@ class AgentLoop:
         self.perception = Perception(perception_prompt)
         self.decision = Decision(decision_prompt, multi_mcp)
         self.summarizer = Summarizer(summarizer_prompt)
+        self.browser_agent = BrowserAgent("prompts/browser_agent_prompt.txt", multi_mcp)
         self.multi_mcp = multi_mcp
         self.strategy = strategy
         self.status: str = "in_progress"
 
     async def run(self, query: str):
-        self._initialize_session(query)
-        await self._run_initial_perception()
+        try:
+            print(f"DEBUG: AgentLoop.run started with query: {query[:50]}...", flush=True)
+            self._initialize_session(query)
+            print("DEBUG: Session initialized", flush=True)
+            await self._run_initial_perception()
+            print(f"DEBUG: Perception finished. Route: {self.p_out.get('route')}", flush=True)
 
-        if self._should_early_exit():
-            return await self._summarize()
+            if self._should_early_exit():
+                return await self._summarize()
 
-        # ✅ Missing early exit guard added
-        if self.p_out.get("route") != Route.DECISION:
-            log_error("🚩 Invalid perception route. Exiting.")
-            return "Summary generation failed."
+            # [Ok] Handle browser routing
+            if self.p_out.get("route") == "browser":
+                try:
+                    self.final_output = await self.browser_agent.run(self.query)
+                    self.status = "success"
+                    return self.final_output
+                except asyncio.CancelledError:
+                    log_error("Browser agent cancelled by user.")
+                    self.status = "cancelled"
+                    raise
+                finally:
+                    await self.browser_agent.close()
+            
+            if self.p_out.get("route") != Route.DECISION:
+                log_error(" Invalid perception route. Exiting.")
+                return "Summary generation failed."
 
-        await self._run_decision_loop()
+            await self._run_decision_loop()
 
-        if self.status == "success":
-            return self.final_output
+            if self.status == "success":
+                return self.final_output
 
-        return await self._handle_failure()
+            return await self._handle_failure()
+        except asyncio.CancelledError:
+            log_error("Agent execution cancelled by user.")
+            self.session.status = "cancelled"
+            raise
+        except RuntimeError as e:
+             log_error(f"Runtime error during agent execution: {str(e)}")
+             self.session.status = "error"
+             return f"[Error] RuntimeError: {str(e)}"
+        except Exception as e:
+            log_error(f"Unexpected error during agent execution: {str(e)}")
+            self.session.status = "error"
+            return f"[Error] {str(e)}"
 
     def _initialize_session(self, query):
         self.session_id = str(uuid.uuid4())
@@ -63,7 +94,7 @@ class AgentLoop:
         self.ctx.mark_step_completed(StepType.ROOT)
         self.ctx.attach_perception(StepType.ROOT, self.p_out)
 
-        log_json_block('📌 Perception output (ROOT)', self.p_out)
+        log_json_block(' Perception output (ROOT)', self.p_out)
         self.ctx._print_graph(depth=2)
 
     def _should_early_exit(self) -> bool:
@@ -80,7 +111,7 @@ class AgentLoop:
         d_input = build_decision_input(self.ctx, self.query, self.p_out, self.strategy)
         d_out = await self.decision.run(d_input, session=self.session)
 
-        log_json_block("📌 Decision Output", d_out)
+        log_json_block(" Decision Output", d_out)
 
         self.code_variants = d_out["code_variants"]
         self.next_step_id = d_out["next_step_id"]
@@ -101,10 +132,10 @@ class AgentLoop:
 
         while tracker.should_continue():
             tracker.increment()
-            log_step(f"🔁 Loop {tracker.tries} — Executing step {self.next_step_id}")
+            log_step(f" Loop {tracker.tries}  Executing step {self.next_step_id}")
 
             if self.ctx.is_step_completed(self.next_step_id):
-                log_step(f"✅ Step {self.next_step_id} already completed. Skipping.")
+                log_step(f"[Ok] Step {self.next_step_id} already completed. Skipping.")
                 self.next_step_id = self._pick_next_step(self.ctx)
                 continue
 
@@ -125,21 +156,21 @@ class AgentLoop:
                 if tracker.has_exceeded_retries(self.next_step_id):
                     if self.next_step_id == StepType.ROOT:
                         if tracker.register_root_failure():
-                            log_error("🚨 ROOT failed too many times. Halting execution.")
+                            log_error(" ROOT failed too many times. Halting execution.")
                             return
                     else:
-                        log_error(f"⚠️ Step {self.next_step_id} failed too many times. Forcing replan.")
+                        log_error(f"[Warning] Step {self.next_step_id} failed too many times. Forcing replan.")
                         self.next_step_id = StepType.ROOT
                 continue
 
             self.ctx.mark_step_completed(self.next_step_id)
 
-            # 🔍 Perception after execution
+            #  Perception after execution
             p_input = build_perception_input(self.query, self.memory, self.ctx, snapshot_type="step_result")
             self.p_out = await self.perception.run(p_input, session=self.session)
 
             self.ctx.attach_perception(self.next_step_id, self.p_out)
-            log_json_block(f"📌 Perception output ({self.next_step_id})", self.p_out)
+            log_json_block(f" Perception output ({self.next_step_id})", self.p_out)
             self.ctx._print_graph(depth=3)
 
             if self.p_out.get("original_goal_achieved") or self.p_out.get("route") == Route.SUMMARIZE:
@@ -147,15 +178,23 @@ class AgentLoop:
                 self.final_output = await self._summarize()
                 return
 
+            if self.p_out.get("route") == "browser":
+                try:
+                    self.final_output = await self.browser_agent.run(self.query)
+                    self.status = "success"
+                    return
+                finally:
+                    await self.browser_agent.close()
+
             if self.p_out.get("route") != Route.DECISION:
-                log_error("🚩 Invalid route from perception. Exiting.")
+                log_error(" Invalid route from perception. Exiting.")
                 return
 
-            # 🔁 Decision again
+            #  Decision again
             d_input = build_decision_input(self.ctx, self.query, self.p_out, self.strategy)
             d_out = await self.decision.run(d_input, session=self.session)
 
-            log_json_block(f"📌 Decision Output ({tracker.tries})", d_out)
+            log_json_block(f" Decision Output ({tracker.tries})", d_out)
 
             self.next_step_id = d_out["next_step_id"]
             self.code_variants = d_out["code_variants"]
@@ -164,7 +203,7 @@ class AgentLoop:
 
 
     async def _handle_failure(self):
-        log_error(f"❌ Max steps reached. Halting at {self.next_step_id}")
+        log_error(f"[Error] Max steps reached. Halting at {self.next_step_id}")
         self.ctx._print_graph(depth=3)
 
         self.session.status = "failed"
@@ -180,7 +219,7 @@ class AgentLoop:
             "original_query": self.ctx.original_query
         })
 
-        return "⚠️ Agent halted after max iterations."
+        return "[Warning] Agent halted after max iterations."
 
     def update_plan_graph(self, ctx, plan_graph, from_step_id):
         for node in plan_graph["nodes"]:

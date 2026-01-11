@@ -8,7 +8,7 @@ async def get_enhanced_page_json(browser_session) -> Dict[str, Any]:
     # Get interactive elements with IDs (same as get_interactive_elements)
     # Override viewport settings to get ALL elements
     original_viewport = browser_session.browser_profile.viewport_expansion
-    browser_session.browser_profile.viewport_expansion = -1  # All elements
+    browser_session.browser_profile.viewport_expansion = 0  # visible elements only
     
     try:
         state = await browser_session.get_state_summary(cache_clickable_elements_hashes=False)
@@ -28,7 +28,14 @@ async def get_enhanced_page_json(browser_session) -> Dict[str, Any]:
         browser_session.browser_profile.viewport_expansion = original_viewport
     
     # Get accessibility tree for content structure
-    ax_tree = await page.accessibility.snapshot(interesting_only=True)
+    ax_tree = {}
+    if hasattr(page, 'accessibility'):
+        try:
+            ax_tree = await page.accessibility.snapshot(interesting_only=True)
+        except Exception as e:
+            print(f"[Warning] Warning: Could not get accessibility snapshot: {e}")
+    else:
+        print("[Warning] Warning: Page object does not have 'accessibility' attribute")
     
     # Get DOM positioning data for accurate merging
     dom_data = await page.evaluate("""
@@ -37,40 +44,161 @@ async def get_enhanced_page_json(browser_session) -> Dict[str, Any]:
                 elements: []
             };
             
-            // Get all meaningful elements with their positions
+            // Helper to get descriptive text for a field
+            const getDescriptiveText = (elem) => {
+                let text = '';
+                
+                // 1. Aria Label (High priority)
+                text = elem.getAttribute('aria-label') || elem.getAttribute('placeholder') || '';
+                
+                const isGeneric = text.toLowerCase().includes('your answer') || 
+                                text.toLowerCase() === 'answer' || 
+                                text.toLowerCase().includes('option');
+
+                if (!text || isGeneric || (elem.tagName.toLowerCase() === 'input' || elem.tagName.toLowerCase() === 'textarea' || elem.tagName.toLowerCase() === 'select' || elem.getAttribute('role') === 'textbox')) {
+                    // 2. Explicit Label
+                    if (elem.id) {
+                        const label = document.querySelector(`label[for="${elem.id}"]`);
+                        if (label && label.textContent.trim()) {
+                             const lText = label.textContent.trim();
+                             if (!text || isGeneric) text = lText;
+                        }
+                    }
+                    
+                    // 3. Google Forms / Common Pattern for Questions
+                    let questionText = '';
+                    // .Qr7Oae is the standard Google Forms question block, role="listitem" is also a good indicator
+                    let fieldContainer = elem.closest('[role="listitem"], .Qr7Oae, .geS5ce, .MocG8c'); 
+                    if (fieldContainer) {
+                        // 1. Look for headings or specific question text classes within this container
+                        const candidates = fieldContainer.querySelectorAll('[role="heading"], .M7e60b, .snByec, .ahS7Le, .M7eMe');
+                        for (const cand of candidates) {
+                            if (cand.textContent.trim()) {
+                                questionText = cand.textContent.trim();
+                                break; // Take the first non-empty match in THIS container
+                            }
+                        }
+                        
+                        // 2. If no text found, try any aria-describedby or aria-labelledby
+                        if (!questionText) {
+                            const labelId = elem.getAttribute('aria-labelledby');
+                            if (labelId) {
+                                const lElem = document.getElementById(labelId);
+                                if (lElem) questionText = lElem.textContent.trim();
+                            }
+                        }
+                    } else if (elem.id) {
+                        // 3. Fallback to explicit label for
+                        const label = document.querySelector(`label[for="${elem.id}"]`);
+                        if (label) questionText = label.textContent.trim();
+                    }
+ 
+                    // 4. Radio/Checkbox specific label
+                    if (elem.getAttribute('role') === 'radio' || elem.getAttribute('role') === 'checkbox' || elem.type === 'radio' || elem.type === 'checkbox') {
+                        let optionText = '';
+                        // Find the option text - ONLY in the immediate parent/sibling or specific container
+                        let optionContainer = elem.closest('.SGv7S, .ncT58c, .L_S39c, .uV93sc, .m2W79d');
+                        if (optionContainer) {
+                            optionText = optionContainer.textContent.trim();
+                        } else {
+                            // Try finding a sibling span/div
+                            let sibling = elem.nextElementSibling || elem.previousElementSibling;
+                            if (sibling) optionText = sibling.textContent.trim();
+                            if (!optionText) optionText = elem.parentElement.textContent.trim();
+                        }
+                        
+                        // Clean up option text
+                        if (questionText && optionText.includes(questionText)) {
+                            optionText = optionText.replace(questionText, '').trim();
+                        }
+                        
+                        if (questionText && optionText) {
+                            text = `${questionText}: ${optionText}`;
+                        } else {
+                            text = optionText || questionText || '';
+                        }
+                    } else if (questionText) {
+                        if (!text || isGeneric) text = questionText;
+                    }
+ 
+                    // 5. Nearest preceding text IF IN SAME CONTAINER
+                    if (!text || isGeneric) {
+                        let prev = elem.previousElementSibling;
+                        while (prev && !prev.textContent.trim()) prev = prev.previousElementSibling;
+                        
+                        if (prev && prev.textContent.trim()) {
+                            // Check if prev is still within the same parent or a reasonable common ancestor
+                            if (elem.parentElement === prev.parentElement) {
+                                const pText = prev.textContent.trim();
+                                if (!text || isGeneric) text = pText;
+                            }
+                        }
+                    }
+                }
+                
+                return text || elem.textContent?.trim() || '';
+            };
+
             const allElements = document.querySelectorAll('h1,h2,h3,h4,h5,h6,p,div,span,a,button,input,select,textarea,label');
             
             allElements.forEach((elem, index) => {
                 const rect = elem.getBoundingClientRect();
-                const text = elem.textContent?.trim() || '';
+                const tagName = elem.tagName.toLowerCase();
+                const role = elem.getAttribute('role')?.toLowerCase() || '';
                 
-                // Only include elements that are visible and have content
-                if (rect.width > 0 && rect.height > 0 && (text.length > 0 || elem.tagName.toLowerCase() === 'input')) {
+                // Blacklist common meta/legal distraction links and Submit/Clear buttons
+                const lowerText = (elem.textContent || "").toLowerCase();
+                const isMeta = lowerText.includes("report abuse") || 
+                               lowerText.includes("privacy policy") || 
+                               lowerText.includes("terms of service") ||
+                               lowerText.includes("report a problem") ||
+                               lowerText.includes("abuse") ||
+                               (tagName === 'a' && lowerText.includes('report')) ||
+                               lowerText.includes("clear form");
+                
+                const isSubmit = (tagName === 'button' || role === 'button' || tagName === 'input') && 
+                                 (lowerText === 'submit' || lowerText === 'send');
+                
+                if (isMeta || isSubmit) return;
+                
+                const isInteractive = tagName === 'input' || tagName === 'button' || tagName === 'select' || role === 'radio' || role === 'checkbox' || role === 'button' || role === 'textbox';
+                
+                // Only process text for leaf elements or specific roles to avoid huge containers
+                let text = '';
+                if (isInteractive) {
+                    text = getDescriptiveText(elem);
+                } else if (['h1','h2','h3','h4','h5','h6','p','span','label','a'].includes(tagName)) {
+                    // Check if it has direct text children or is a small element
+                    const hasDirectText = Array.from(elem.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim().length > 0);
+                    if (hasDirectText || elem.children.length === 0) {
+                        text = elem.textContent?.trim() || '';
+                    }
+                }
+                
+                if (rect.width > 0 && rect.height > 0 && (text.length > 0 || (isInteractive && tagName === 'input'))) {
                     result.elements.push({
-                        tag: elem.tagName.toLowerCase(),
-                        text: text.slice(0, 200), // Limit text length
+                        tag: tagName,
+                        text: text.slice(0, 300), // Increased slightly for context
                         x: Math.round(rect.x),
                         y: Math.round(rect.y),
                         width: Math.round(rect.width),
                         height: Math.round(rect.height),
                         index: index,
-                        // Additional attributes for matching
                         id: elem.id || '',
                         className: elem.className || '',
                         type: elem.type || '',
+                        role: role,
                         placeholder: elem.placeholder || '',
-                        href: elem.href || ''
+                        ariaLabel: elem.getAttribute('aria-label') || '',
+                        value: elem.value || '',
+                        checked: elem.checked || false
                     });
                 }
             });
             
-            // Sort by reading order (top to bottom, left to right)
             result.elements.sort((a, b) => {
-                if (Math.abs(a.y - b.y) < 20) { // Same row
-                    return a.x - b.x; // Left to right
-                } else {
-                    return a.y - b.y; // Top to bottom
-                }
+                if (Math.abs(a.y - b.y) < 20) return a.x - b.x;
+                return a.y - b.y;
             });
             
             return result;
@@ -177,59 +305,76 @@ def get_form_element_type(form_item: Dict) -> str:
         return 'dropdown'
     elif 'toggle' in desc or 'checkbox' in desc:
         return 'checkbox'
-    elif 'radio' in desc:
+    elif 'radio' in desc or 'option' in desc: # Added 'option' for radio groups
         return 'radio'
-    elif 'date' in desc:
+    elif 'date' in desc or 'dob' in desc:
         return 'date_input'
     elif 'email' in desc:
         return 'email_input'
-    elif 'phone' in desc:
-        return 'phone_input'
-    elif 'number' in desc or 'sqft' in desc:
+    elif 'password' in desc:
+        return 'password_input'
+    elif 'number' in desc or 'count' in desc:
         return 'number_input'
     else:
         return 'text_input'
 
 def create_enhanced_json_structure(ax_tree: Dict, interactive_elements: Dict, dom_data: Dict) -> Dict[str, Any]:
-    """Create comprehensive JSON structure prioritizing accessibility tree content"""
-    
-    # Start with accessibility tree as the primary content source
+    """Create comprehensive JSON structure prioritizing accessibility tree content, with DOM fallback"""
     content_items = []
     processed_interactive_ids = set()
     
     # Flatten accessibility tree to get structured content
     content_nodes = flatten_ax_tree_with_hierarchy(ax_tree)
     
-    # Process accessibility tree nodes in order
-    for node in content_nodes:
-        role = node.get('role', '')
-        name = node.get('name', '').strip()
-        value = node.get('value', '').strip()
-        
-        if not name and not value:
-            continue
+    # If AX tree is empty, use DOM data elements as content nodes
+    if not content_nodes and dom_data.get('elements'):
+        # Map DOM elements to content nodes format
+        for elem in dom_data['elements']:
+            node = {
+                'role': elem['tag'],
+                'name': elem['text'],
+                'value': '',
+                'depth': 0,
+                'x': elem['x'],
+                'y': elem['y']
+            }
+            content_nodes.append(node)
             
-        # Skip very short or meaningless content
-        if len(name) < 3 and name.isdigit():
-            continue
-            
-        # Try to find matching interactive element for this content
-        matched_interactive = find_interactive_by_text_similarity(name, interactive_elements, processed_interactive_ids)
+    # Process nodes in order
+    for i, node in enumerate(content_nodes):
+        name = str(node.get('name', '')).strip()
+        if not name: continue
         
+        # Extract node position
+        node_pos = {'x': node.get('x', 0), 'y': node.get('y', 0)} if 'x' in node else None
+            
+        # 1. Try finding a direct match (Text or Spatial)
+        matched_interactive = find_interactive_by_text_similarity(name, interactive_elements, processed_interactive_ids, node_pos)
+        
+        # 2. Sequential Logic: If this looks like a label/question, and no direct match, 
+        # check if there's an unmatched interactive element immediately following it spatially
+        if not matched_interactive and (name.endswith(':') or name.endswith('?') or 'your answer' in name.lower()):
+            for elem_id, elem_data in interactive_elements.items():
+                if elem_id in processed_interactive_ids: continue
+                
+                # If element is below or to the right of the label within a reasonable distance
+                dy = elem_data.get('y', 0) - node_pos.get('y', 0) if node_pos else 0
+                if 0 <= dy <= 60: # Within 60px below
+                    matched_interactive = elem_data
+                    break
+
         if matched_interactive:
-            # Add interactive element
             content_items.append({
                 "type": "interactive",
                 "element_type": matched_interactive['type'],
                 "id": matched_interactive['id'],
-                "text": clean_text(matched_interactive['text']),
+                "text": clean_text(name), 
                 "action": matched_interactive['action'],
                 "category": matched_interactive['category'],
                 **get_element_specific_data(matched_interactive)
             })
             processed_interactive_ids.add(matched_interactive['id'])
         else:
-            # Add content item
             content_item = create_content_item_from_node(node)
             if content_item:
                 content_items.append(content_item)
@@ -271,30 +416,43 @@ def create_enhanced_json_structure(ax_tree: Dict, interactive_elements: Dict, do
     
     return result
 
-def find_interactive_by_text_similarity(text: str, interactive_elements: Dict, processed_ids: set) -> Optional[Dict]:
-    """Find interactive element by text similarity only (no position)"""
-    if not text or len(text.strip()) < 2:
+def find_interactive_by_text_similarity(node_text: str, interactive_elements: Dict, processed_ids: set, node_pos: Optional[Dict] = None) -> Optional[Dict]:
+    """Find interactive element by text similarity, with spatial fallback"""
+    if not node_text or len(node_text.strip()) < 2:
         return None
         
     best_match = None
     best_score = 0
     
+    # 1. Try Text Matching
     for elem_id, elem_data in interactive_elements.items():
-        if elem_id in processed_ids:
-            continue
+        if elem_id in processed_ids: continue
             
-        # Text matching with multiple fields
         text_scores = [
-            calculate_text_similarity(text, elem_data['text']),
-            calculate_text_similarity(text, elem_data.get('clickable_text', '')),
-            calculate_text_similarity(text, elem_data['text'].split('(')[0].strip())  # Remove parenthetical info
+            calculate_text_similarity(node_text, elem_data['text']),
+            calculate_text_similarity(node_text, elem_data.get('clickable_text', '')),
+            calculate_text_similarity(node_text, elem_data['text'].split('(')[0].strip())
         ]
         
         best_text_score = max(text_scores)
-        
-        if best_text_score > best_score and best_text_score > 0.6:  # Higher threshold
+        if best_text_score > best_score and best_text_score > 0.6:
             best_score = best_text_score
             best_match = elem_data
+
+    # 2. Try Spatial Matching if text fails and we have position
+    if not best_match and node_pos:
+        min_dist = 150 # Maximum 150 pixels away
+        for elem_id, elem_data in interactive_elements.items():
+            if elem_id in processed_ids: continue
+            
+            # Distance from node (label) to element (input)
+            dx = node_pos.get('x', 0) - elem_data.get('x', 0)
+            dy = node_pos.get('y', 0) - elem_data.get('y', 0)
+            dist = (dx**2 + dy**2)**0.5
+            
+            if dist < min_dist:
+                min_dist = dist
+                best_match = elem_data
     
     return best_match
 

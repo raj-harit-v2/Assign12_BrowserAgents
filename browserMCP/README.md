@@ -1,5 +1,5 @@
 @software{browser_use2024,
-  author = {Müller, Magnus and Žunič, Gregor},
+  author = {Mller, Magnus and uni, Gregor},
   title = {Browser Use: Enable AI to control your browser},
   year = {2024},
   publisher = {GitHub},

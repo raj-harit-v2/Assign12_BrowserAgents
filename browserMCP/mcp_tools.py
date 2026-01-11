@@ -24,6 +24,7 @@ from browserMCP.mcp_utils.mcp_models import (
 )
 from browserMCP.mcp_utils.utils import (
     execute_controller_action, get_browser_session, stop_browser_session,
+    ensure_browser_session,
     filter_essential_interactive_elements, format_elements_for_llm,
     create_structured_elements_output, format_structured_output,
     normalize_url, validate_normalized_url, save_base64_as_png, get_image_info,
@@ -82,9 +83,10 @@ def get_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "index": {"type": "integer", "description": "Element index to click"}
+                    "index": {"type": "integer", "description": "Element index to click"},
+                    "id": {"type": "integer", "description": "Element ID (alternative to index)"}
                 },
-                "required": ["index"]
+                "required": []
             }
         ),
         Tool(
@@ -94,9 +96,33 @@ def get_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "index": {"type": "integer", "description": "Element index"},
+                    "id": {"type": "integer", "description": "Element ID (alternative to index)"},
                     "text": {"type": "string", "description": "Text to input"}
                 },
-                "required": ["index", "text"]
+                "required": ["text"]
+            }
+        ),
+        Tool(
+            name="fill_form_field_by_label",
+            description="Input text into a form field identifying it by its label or question text (fuzzy match)",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "label": {"type": "string", "description": "Exact or partial text of the form label/question"},
+                    "text": {"type": "string", "description": "Value to input into the field"}
+                },
+                "required": ["label", "text"]
+            }
+        ),
+        Tool(
+            name="click_button_by_text",
+            description="Click a button or link by its exact or partial text (fuzzy match)",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "text": {"type": "string", "description": "Button/Link text to click"}
+                },
+                "required": ["text"]
             }
         ),
         Tool(
@@ -151,9 +177,9 @@ def get_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "tab_id": {"type": "integer", "description": "Tab ID to switch to"}
+                    "page_id": {"type": "integer", "description": "Tab (Page) ID to switch to"}
                 },
-                "required": ["tab_id"]
+                "required": ["page_id"]
             }
         ),
         Tool(
@@ -162,9 +188,9 @@ def get_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "tab_id": {"type": "integer", "description": "Tab ID to close"}
+                    "page_id": {"type": "integer", "description": "Tab (Page) ID to close"}
                 },
-                "required": ["tab_id"]
+                "required": ["page_id"]
             }
         ),
         
@@ -175,9 +201,10 @@ def get_tools() -> list[Tool]:
             inputSchema={
                 "type": "object",
                 "properties": {
-                    "index": {"type": "integer", "description": "Dropdown element index"}
+                    "index": {"type": "integer", "description": "Dropdown element index"},
+                    "id": {"type": "integer", "description": "Dropdown element ID (alternative to index)"}
                 },
-                "required": ["index"]
+                "required": []
             }
         ),
         Tool(
@@ -187,9 +214,10 @@ def get_tools() -> list[Tool]:
                 "type": "object",
                 "properties": {
                     "index": {"type": "integer", "description": "Dropdown element index"},
-                    "option_text": {"type": "string", "description": "Option text to select"}
+                    "id": {"type": "integer", "description": "Dropdown element ID (alternative to index)"},
+                    "text": {"type": "string", "description": "Option text to select"}
                 },
-                "required": ["index", "option_text"]
+                "required": ["text"]
             }
         ),
         
@@ -295,6 +323,7 @@ def get_tools() -> list[Tool]:
 async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
     """Handle tool execution and return standardized response"""
     try:
+        await ensure_browser_session()
         # Core Browser Actions
         if name == "open_tab":
             # Normalize URL before creating input object
@@ -310,7 +339,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                     final_url = page.url
                     
                     if not validate_normalized_url(arguments["url"], final_url):
-                        return [{"type": "text", "text": f"❌ Failed to open tab. Requested: {arguments['url']}, Final URL: {final_url}"}]
+                        return [{"type": "text", "text": f"[Error] Failed to open tab. Requested: {arguments['url']}, Final URL: {final_url}"}]
                         
                 except Exception as e:
                     # If we can't validate, still return the original result
@@ -332,7 +361,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                     final_url = page.url
                     
                     if not validate_normalized_url(arguments["url"], final_url):
-                        return [{"type": "text", "text": f"❌ Navigation failed. Requested: {arguments['url']}, Final URL: {final_url}"}]
+                        return [{"type": "text", "text": f"[Error] Navigation failed. Requested: {arguments['url']}, Final URL: {final_url}"}]
                         
                 except Exception as e:
                     # If we can't validate, still return the original result
@@ -351,14 +380,171 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             
         # Element Interaction
         elif name == "click_element_by_index":
-            input_obj = ClickElementAction(index=arguments["index"])
+            idx = arguments.get("index") if "index" in arguments else arguments.get("id")
+            if idx is None:
+                return [{"type": "text", "text": "[Error] Missing 'index' or 'id' in arguments"}]
+            input_obj = ClickElementAction(index=idx)
             result = await execute_controller_action("click_element_by_index", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
             
         elif name == "input_text":
-            input_obj = InputTextAction(index=arguments["index"], text=arguments["text"])
+            idx = arguments.get("index") if "index" in arguments else arguments.get("id")
+            if idx is None:
+                return [{"type": "text", "text": "[Error] Missing 'index' or 'id' in arguments"}]
+            await ensure_browser_session()
+            input_obj = InputTextAction(index=idx, text=arguments["text"])
             result = await execute_controller_action("input_text", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
+            
+        elif name == "fill_form_field_by_label":
+            try:
+                label = arguments["label"]
+                text = arguments["text"]
+                await ensure_browser_session()
+                browser_session = await get_browser_session()
+                if browser_session is None: return [{"type": "text", "text": "[Error] Browser session not available"}]
+                enhanced_structure = await get_enhanced_page_json(browser_session)
+                content = enhanced_structure.get("content", [])
+                
+                # Find interactive elements that match the label
+                best_match = None
+                match_text = ""
+                match_score = 0
+                from rapidfuzz import process, fuzz
+                
+                candidates = []
+                for i, item in enumerate(content):
+                    if item.get("type") == "interactive":
+                        item_text = item.get("text", "")
+                        item_id = item.get("id")
+                        
+                        # Check if item text is generic
+                        is_generic = any(g in item_text.lower() for g in ["your answer", "answer", "option"])
+                        
+                        # Use the text if available
+                        if item_text:
+                            candidates.append((item_text, item))
+                        
+                        # Also look at the preceding content item if it's text
+                        if i > 0:
+                            prev_item = content[i-1]
+                            if prev_item.get("type") in ["text", "paragraph", "heading"] and prev_item.get("content"):
+                                label_text = prev_item.get("content")
+                                if not item_text or is_generic:
+                                    if item_text:
+                                        candidates.append((f"{label_text} {item_text}", item))
+                                    else:
+                                        candidates.append((label_text, item))
+                        
+                        # Check following content item
+                        if i < len(content) - 1:
+                            next_item = content[i+1]
+                            if next_item.get("type") in ["text", "paragraph", "heading"] and next_item.get("content"):
+                                label_text = next_item.get("content")
+                                if not item_text or is_generic:
+                                    if item_text:
+                                        candidates.append((f"{item_text} {label_text}", item))
+                                    else:
+                                        candidates.append((label_text, item))
+
+                
+                if candidates:
+                    # Sort candidates to prioritize exact text matches
+                    exact_matches = [c for c in candidates if label.lower() == c[0].lower()]
+                    if exact_matches:
+                        best_match = exact_matches[0][1]
+                        match_score = 100
+                        match_text = exact_matches[0][0]
+                    else:
+                        match_result = process.extractOne(label, [c[0] for c in candidates], scorer=fuzz.WRatio)
+                        if match_result and match_result[1] > 75:
+                            best_match = next(c[1] for c in candidates if c[0] == match_result[0])
+                            match_score = match_result[1]
+                            match_text = match_result[0]
+                
+                if best_match:
+                    idx = best_match["id"]
+                    input_obj = InputTextAction(index=idx, text=text)
+                    result = await execute_controller_action("input_text", input_obj)
+                    return [{"type": "text", "text": f"[Ok] Matched '{label}' to '{match_text}' (Score: {match_score}, ID: {idx}). Result: {result.content}"}]
+
+                else:
+                    return [{"type": "text", "text": f"[Error] Could not find field matching label '{label}'"}]
+            except Exception as e:
+                return [{"type": "text", "text": f"Error: {str(e)}"}]
+
+        elif name == "click_button_by_text":
+            try:
+                target_text = arguments["text"]
+                await ensure_browser_session()
+                browser_session = await get_browser_session()
+                if browser_session is None: return [{"type": "text", "text": "[Error] Browser session not available"}]
+                enhanced_structure = await get_enhanced_page_json(browser_session)
+                content = enhanced_structure.get("content", [])
+                
+                best_match = None
+                match_text = ""
+                match_score = 0
+                from rapidfuzz import process, fuzz
+                
+                candidates = []
+                for i, item in enumerate(content):
+                    if item.get("type") == "interactive":
+                        item_text = item.get("text", "")
+                        
+                        # Check if item text is generic
+                        is_generic = any(g in item_text.lower() for g in ["your answer", "answer", "option"])
+                        
+                        if item_text:
+                            candidates.append((item_text, item))
+                        
+                        # Check proximity text
+                        if i > 0:
+                            prev_item = content[i-1]
+                            if prev_item.get("type") in ["text", "paragraph", "heading"] and prev_item.get("content"):
+                                label_text = prev_item.get("content")
+                                if not item_text or is_generic:
+                                    if item_text:
+                                        candidates.append((f"{label_text} {item_text}", item))
+                                    else:
+                                        candidates.append((label_text, item))
+                        
+                        # Check following content item
+                        if i < len(content) - 1:
+                            next_item = content[i+1]
+                            if next_item.get("type") in ["text", "paragraph", "heading"] and next_item.get("content"):
+                                label_text = next_item.get("content")
+                                if not item_text or is_generic:
+                                    if item_text:
+                                        candidates.append((f"{item_text} {label_text}", item))
+                                    else:
+                                        candidates.append((label_text, item))
+                
+                if candidates:
+                    # Sort candidates to prioritize exact text matches
+                    exact_matches = [c for c in candidates if target_text.lower() == c[0].lower()]
+                    if exact_matches:
+                        best_match = exact_matches[0][1]
+                        match_score = 100
+                        match_text = exact_matches[0][0]
+                    else:
+                        match_result = process.extractOne(target_text, [c[0] for c in candidates], scorer=fuzz.WRatio)
+                        if match_result and match_result[1] > 75:
+                            best_match = next(c[1] for c in candidates if c[0] == match_result[0])
+                            match_score = match_result[1]
+                            match_text = match_result[0]
+                
+                if best_match:
+                    idx = best_match["id"]
+                    input_obj = ClickElementAction(index=idx)
+                    result = await execute_controller_action("click_element_by_index", input_obj)
+                    return [{"type": "text", "text": f"[Ok] Matched '{target_text}' to '{match_text}' (Score: {match_score}, ID: {idx}). Result: {result.content}"}]
+
+                else:
+                    return [{"type": "text", "text": f"[Error] Could not find button matching '{target_text}'"}]
+            except Exception as e:
+                return [{"type": "text", "text": f"Error: {str(e)}"}]
+
             
         elif name == "send_keys":
             input_obj = SendKeysAction(keys=arguments["keys"])
@@ -381,6 +567,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
         elif name == "scroll_to_text":
             input_obj = ScrollToTextAction(text=arguments["text"])
             try:
+                await ensure_browser_session()
                 browser_session = await get_browser_session()
                 page = await browser_session.get_current_page()
                 
@@ -406,32 +593,40 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 """, input_obj.text)
                 
                 if scroll_result['found']:
-                    return [{"type": "text", "text": f"✅ Scrolled to text '{input_obj.text}'"}]
+                    return [{"type": "text", "text": f"[Ok] Scrolled to text '{input_obj.text}'"}]
                 else:
-                    return [{"type": "text", "text": f"❌ Text '{input_obj.text}' not found on page"}]
+                    return [{"type": "text", "text": f"[Error] Text '{input_obj.text}' not found on page"}]
                     
             except Exception as e:
                 return [{"type": "text", "text": f"Error: {str(e)}"}]
             
         # Tab Management
         elif name == "switch_tab":
-            input_obj = SwitchTabAction(tab_id=arguments["tab_id"])
+            input_obj = SwitchTabAction(page_id=arguments["page_id"])
             result = await execute_controller_action("switch_tab", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
             
         elif name == "close_tab":
-            input_obj = CloseTabAction(tab_id=arguments["tab_id"])
+            input_obj = CloseTabAction(page_id=arguments["page_id"])
             result = await execute_controller_action("close_tab", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
             
         # Dropdown Actions
         elif name == "get_dropdown_options":
-            input_obj = GetDropdownOptionsAction(index=arguments["index"])
+            idx = arguments.get("index") if "index" in arguments else arguments.get("id")
+            if idx is None:
+                return [{"type": "text", "text": "[Error] Missing 'index' or 'id' in arguments"}]
+            await ensure_browser_session()
+            input_obj = GetDropdownOptionsAction(index=idx)
             result = await execute_controller_action("get_dropdown_options", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
             
         elif name == "select_dropdown_option":
-            input_obj = SelectDropdownOptionAction(index=arguments["index"], option_text=arguments["option_text"])
+            idx = arguments.get("index") if "index" in arguments else arguments.get("id")
+            if idx is None:
+                return [{"type": "text", "text": "[Error] Missing 'index' or 'id' in arguments"}]
+            await ensure_browser_session()
+            input_obj = SelectDropdownOptionAction(index=idx, text=arguments["text"])
             result = await execute_controller_action("select_dropdown_option", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
             
@@ -453,6 +648,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
         elif name == "get_comprehensive_markdown":
             try:
                 browser_session = await get_browser_session()
+                if browser_session is None: return [{"type": "text", "text": "[Error] Browser session not available"}]
                 comprehensive_markdown = await get_comprehensive_page_markdown(browser_session)
                 return [{"type": "text", "text": comprehensive_markdown}]
             except Exception as e:
@@ -460,6 +656,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 
         elif name == "save_pdf":
             try:
+                await ensure_browser_session()
                 browser_session = await get_browser_session()
                 page = await browser_session.get_current_page()
                 current_url = page.url
@@ -515,6 +712,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
         # Utility Actions
         elif name == "wait":
             seconds = arguments.get("seconds", 3)
+            await ensure_browser_session()
             input_obj = WaitAction(seconds=seconds)
             result = await execute_controller_action("wait", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
@@ -522,7 +720,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
         elif name == "done":
             success = arguments["success"]
             message = arguments.get("message", "")
-            input_obj = DoneAction(success=success, message=message)
+            input_obj = DoneAction(success=success, text=message)
             result = await execute_controller_action("done", input_obj)
             return [{"type": "text", "text": result.content if result.success else result.error}]
             
@@ -531,7 +729,9 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             include_screenshot = arguments.get("include_screenshot", False)
             include_overlays = arguments.get("include_overlays", False)
             
+            await ensure_browser_session()
             browser_session = await get_browser_session()
+            if browser_session is None: return [{"type": "text", "text": "[Error] Browser session not available"}]
             state = await browser_session.get_state_summary(cache_clickable_elements_hashes=False)
             elements = state.element_tree.clickable_elements_to_string(
                 include_attributes=["id", "name", "placeholder", "type", "href", "role", "aria-label"]
@@ -576,6 +776,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             include_overlays = arguments.get("include_overlays", False)
             
             try:
+                await ensure_browser_session()
                 browser_session = await get_browser_session()
                 
                 # Use clean screenshot function with overlay control
@@ -616,6 +817,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             structured_output = arguments.get("structured_output", False)
             
             try:
+                await ensure_browser_session()
                 browser_session = await get_browser_session()
                 
                 if viewport_mode == "visible":
@@ -669,7 +871,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 return [{"type": "text", "text": f"Error closing browser session: {str(e)}"}]
         
         else:
-            return [{"type": "text", "text": f"❌ Unknown tool '{name}'"}]
+            return [{"type": "text", "text": f"[Error] Unknown tool '{name}'"}]
             
     except Exception as e:
-        return [{"type": "text", "text": f"❌ Error executing tool '{name}': {str(e)}"}]
+        return [{"type": "text", "text": f"[Error] Error executing tool '{name}': {str(e)}"}]

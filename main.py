@@ -3,20 +3,20 @@ import asyncio
 import yaml
 from dotenv import load_dotenv
 from mcp_servers.multiMCP import MultiMCP
-from agent.agent_loop3 import AgentLoop  # 🆕 Use loop3
+from agent.agent_loop3 import AgentLoop  #  Use loop3
 from pprint import pprint
 
 BANNER = """
-──────────────────────────────────────────────────────
-🔸  Agentic Query Assistant  🔸
+
+  Agentic Query Assistant  
 Type your question and press Enter.
 Type 'exit' or 'quit' to leave.
-──────────────────────────────────────────────────────
+
 """
 
 async def interactive() -> None:
     log_step(BANNER, symbol="")
-    log_step('Loading MCP Servers...', symbol="📥")
+    log_step('Loading MCP Servers...', symbol="")
 
     # Load MCP server configs
     with open("config/mcp_server_config.yaml", "r") as f:
@@ -42,9 +42,9 @@ async def interactive() -> None:
     try:
         while True:
             print("\n\n")
-            query = input("📝  You: ").strip()
+            query = input("  You: ").strip()
             if query.lower() in {"exit", "quit"}:
-                log_step("Goodbye!", symbol="👋")
+                log_step("Goodbye!", symbol="")
                 break
 
             # Construct context string from past rounds
@@ -55,9 +55,9 @@ async def interactive() -> None:
             full_query = context_prefix + f"Query {len(conversation_history)+1}: {query}"
 
             try:
-                response = await loop.run(full_query)  # 🔄 stateless loop sees full pseudo-history
+                response = await loop.run(full_query)  # [Refreshing] stateless loop sees full pseudo-history
                 conversation_history.append((query, response.strip()))
-                log_step("Agent Resting now", symbol="😴")
+                log_step("Agent Resting now", symbol="")
             except Exception as e:
                 if "Unknown SSE event" in str(e):
                     pass  # suppress event noise like ping
@@ -66,7 +66,7 @@ async def interactive() -> None:
 
             follow = input("Continue? (press Enter) or type 'exit': ").strip()
             if follow.lower() in {"exit", "quit"}:
-                log_step("Goodbye!", symbol="👋")
+                log_step("Goodbye!", symbol="")
                 break
     finally:
         await multi_mcp.shutdown()

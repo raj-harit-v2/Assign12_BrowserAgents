@@ -156,7 +156,7 @@ class AgentSession:
             "steps": steps.copy()
         }
         self.plan_versions.append(plan)
-        return steps[0] if steps else None  # ✅ fix: return first Step
+        return steps[0] if steps else None  # [Ok] fix: return first Step
 
     def get_next_step_index(self) -> int:
         return sum(len(v["steps"]) for v in self.plan_versions)
@@ -233,7 +233,7 @@ class AgentSession:
 
                 print(f"  Type: {step.type}")
                 if step.code:
-                    print(f"  Tool → {step.code.tool_name} | Args → {step.code.tool_arguments}")
+                    print(f"  Tool  {step.code.tool_name} | Args  {step.code.tool_arguments}")
                 if step.execution_result:
                     print(f"  Execution Result: {step.execution_result}")
                 if step.conclusion:

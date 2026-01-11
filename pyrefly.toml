@@ -1,0 +1,5 @@
+[pyrefly]
+version = "1.0.0"
+description = "Configuration for Pyrefly automation"
+project_name = "Assign12_BrowserAgents"
+uv_management = true

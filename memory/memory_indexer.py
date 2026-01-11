@@ -5,10 +5,16 @@ from datetime import datetime
 from typing import List, Dict
 from rapidfuzz.utils import default_process  # Add this at the top if needed
 import re
-import spacy
-nlp = spacy.load("en_core_web_sm")
+try:
+    import spacy
+    nlp = spacy.load("en_core_web_sm")
+except Exception:
+    # Silent fail for spacy/pydantic compatibility or missing model
+    nlp = None
 
 def extract_named_entities(text: str) -> List[str]:
+    if not nlp:
+        return []
     doc = nlp(text)
     return [ent.text.lower() for ent in doc.ents if ent.label_ in {"GPE", "ORG", "PERSON"}]
 

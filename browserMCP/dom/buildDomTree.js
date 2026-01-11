@@ -183,20 +183,20 @@
   // Add a new function to get cached client rects
   function getCachedClientRects(element) {
     if (!element) return null;
-    
+
     if (DOM_CACHE.clientRects.has(element)) {
       if (debugMode && PERF_METRICS) {
         PERF_METRICS.cacheMetrics.clientRectsCacheHits++;
       }
       return DOM_CACHE.clientRects.get(element);
     }
-    
+
     if (debugMode && PERF_METRICS) {
       PERF_METRICS.cacheMetrics.clientRectsCacheMisses++;
     }
-    
+
     const rects = element.getClientRects();
-    
+
     if (rects) {
       DOM_CACHE.clientRects.set(element, rects);
     }
@@ -232,7 +232,7 @@
    */
   function highlightElement(element, index, parentIframe = null) {
     pushTiming('highlighting');
-    
+
     if (!element) return index;
 
     // Store overlays and the single label for updating
@@ -432,7 +432,7 @@
       const throttledUpdatePositions = throttleFunction(updatePositions, 16); // ~60fps
       window.addEventListener('scroll', throttledUpdatePositions, true);
       window.addEventListener('resize', throttledUpdatePositions);
-      
+
       // Add cleanup function
       cleanupFn = () => {
         window.removeEventListener('scroll', throttledUpdatePositions, true);
@@ -441,10 +441,10 @@
         overlays.forEach(overlay => overlay.element.remove());
         if (label) label.remove();
       };
-      
+
       // Then add fragment to container in one operation
       container.appendChild(fragment);
-      
+
       return index + 1;
     } finally {
       popTiming('highlighting');
@@ -462,7 +462,7 @@
       window._highlightCleanupFunctions.forEach(fn => fn());
       window._highlightCleanupFunctions = [];
     }
-    
+
     // Also remove the container
     const container = document.getElementById(HIGHLIGHT_CONTAINER_ID);
     if (container) container.remove();
@@ -472,16 +472,16 @@
     if (!currentElement.parentElement) {
       return 0; // No parent means no siblings
     }
-  
+
     const tagName = currentElement.nodeName.toLowerCase();
-  
+
     const siblings = Array.from(currentElement.parentElement.children)
       .filter((sib) => sib.nodeName.toLowerCase() === tagName);
-  
+
     if (siblings.length === 1) {
       return 0; // Only element of its type
     }
-  
+
     const index = siblings.indexOf(currentElement) + 1; // 1-based index
     return index;
   }
@@ -491,7 +491,7 @@
    */
   function getXPathTree(element, stopAtBoundary = true) {
     if (xpathCache.has(element)) return xpathCache.get(element);
-    
+
     const segments = [];
     let currentElement = element;
 
@@ -542,7 +542,7 @@
             style.opacity !== '0';
         }
       }
-      
+
       const range = document.createRange();
       range.selectNodeContents(textNode);
       const rects = range.getClientRects(); // Use getClientRects for Range
@@ -784,7 +784,7 @@
     if (element.getAttribute("contenteditable") === "true" || element.isContentEditable) {
       return true;
     }
-    
+
     // Added enhancement to capture dropdown interactive elements
     if (element.classList && (
       element.classList.contains("button") ||
@@ -832,7 +832,7 @@
         for (const eventType of mouseEvents) {
           for (const listener of listeners) {
             if (listener.type === eventType) {
-               return true; // Found a mouse interaction listener
+              return true; // Found a mouse interaction listener
             }
           }
         }
@@ -862,7 +862,7 @@
     if (viewportExpansion === -1) {
       return true;
     }
-    
+
     const rects = getCachedClientRects(element); // Replace element.getClientRects()
 
     if (!rects || rects.length === 0) {
@@ -1125,7 +1125,7 @@
         for (const eventType of interactionEvents) {
           for (const listener of listeners) {
             if (listener.type === eventType) {
-               return true; // Found a common interaction listener
+              return true; // Found a common interaction listener
             }
           }
         }
@@ -1155,7 +1155,7 @@
   /**
    * Handles the logic for deciding whether to highlight an element and performing the highlight.
    */
-  function handleHighlighting(nodeData, node, parentIframe, isParentHighlighted) {
+  function handleHighlighting(nodeData, node, parentIframe, isParentHighlighted, parentHighlightIndex = null) {
     if (!nodeData.isInteractive) return false; // Not interactive, definitely don't highlight
 
     let shouldHighlight = false;
@@ -1175,11 +1175,31 @@
     if (shouldHighlight) {
       // Check viewport status before assigning index and highlighting
       nodeData.isInViewport = isInExpandedViewport(node, viewportExpansion);
-      
+
       // When viewportExpansion is -1, all interactive elements should get a highlight index
       // regardless of viewport status
       if (nodeData.isInViewport || viewportExpansion === -1) {
-        nodeData.highlightIndex = highlightIndex++;
+        const tagName = node.tagName.toLowerCase();
+        if (tagName === 'option' && parentHighlightIndex !== null) {
+          // find index of this option among sibling options
+          let optIdx = 0;
+          let sibling = node.previousElementSibling;
+          while (sibling) {
+            if (sibling.tagName.toLowerCase() === 'option') optIdx++;
+            sibling = sibling.previousElementSibling;
+          }
+          // Support 3a, 3b, 3c... if more than 26, it goes 3aa, 3ab...
+          let suffix = '';
+          let n = optIdx;
+          do {
+            suffix = String.fromCharCode(97 + (n % 26)) + suffix;
+            n = Math.floor(n / 26) - 1;
+          } while (n >= 0);
+
+          nodeData.highlightIndex = `${parentHighlightIndex}${suffix}`;
+        } else {
+          nodeData.highlightIndex = highlightIndex++;
+        }
 
         if (doHighlightElements) {
           if (focusHighlightIndex >= 0) {
@@ -1202,10 +1222,10 @@
   /**
    * Creates a node data object for a given node and its descendants.
    */
-  function buildDomTree(node, parentIframe = null, isParentHighlighted = false) {
+  function buildDomTree(node, parentIframe = null, isParentHighlighted = false, parentHighlightIndex = null) {
     // Fast rejection checks first
-    if (!node || node.id === HIGHLIGHT_CONTAINER_ID || 
-        (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.TEXT_NODE)) {
+    if (!node || node.id === HIGHLIGHT_CONTAINER_ID ||
+      (node.nodeType !== Node.ELEMENT_NODE && node.nodeType !== Node.TEXT_NODE)) {
       if (debugMode) PERF_METRICS.nodeMetrics.skippedNodes++;
       return null;
     }
@@ -1314,6 +1334,16 @@
       for (const name of attributeNames) {
         nodeData.attributes[name] = node.getAttribute(name);
       }
+
+      // Capture live values for inputs/selects/textareas which getAttribute doesn't always see
+      if (['input', 'select', 'textarea'].includes(nodeData.tagName)) {
+        if (node.value !== undefined) {
+          nodeData.attributes['value'] = node.value || '';
+        }
+        if (node.type === 'checkbox' || node.type === 'radio') {
+          nodeData.attributes['checked'] = node.checked ? 'true' : 'false';
+        }
+      }
     }
 
     let nodeWasHighlighted = false;
@@ -1325,10 +1355,14 @@
         if (nodeData.isTopElement) {
           nodeData.isInteractive = isInteractiveElement(node);
           // Call the dedicated highlighting function
-          nodeWasHighlighted = handleHighlighting(nodeData, node, parentIframe, isParentHighlighted);
+          nodeWasHighlighted = handleHighlighting(nodeData, node, parentIframe, isParentHighlighted, parentHighlightIndex);
         }
       }
     }
+
+    // Track highlight index to pass to children
+    const currentHighlightIndex = nodeData.highlightIndex !== undefined ? nodeData.highlightIndex : parentHighlightIndex;
+
 
     // Process children, with special handling for iframes and rich text editors
     if (node.tagName) {
@@ -1340,7 +1374,7 @@
           const iframeDoc = node.contentDocument || node.contentWindow?.document;
           if (iframeDoc) {
             for (const child of iframeDoc.childNodes) {
-              const domElement = buildDomTree(child, node, false);
+              const domElement = buildDomTree(child, node, false, currentHighlightIndex);
               if (domElement) nodeData.children.push(domElement);
             }
           }
@@ -1358,7 +1392,7 @@
       ) {
         // Process all child nodes to capture formatted text
         for (const child of node.childNodes) {
-          const domElement = buildDomTree(child, parentIframe, nodeWasHighlighted);
+          const domElement = buildDomTree(child, parentIframe, nodeWasHighlighted, currentHighlightIndex);
           if (domElement) nodeData.children.push(domElement);
         }
       }
@@ -1367,7 +1401,7 @@
         if (node.shadowRoot) {
           nodeData.shadowRoot = true;
           for (const child of node.shadowRoot.childNodes) {
-            const domElement = buildDomTree(child, parentIframe, nodeWasHighlighted);
+            const domElement = buildDomTree(child, parentIframe, nodeWasHighlighted, currentHighlightIndex);
             if (domElement) nodeData.children.push(domElement);
           }
         }
@@ -1375,7 +1409,7 @@
         for (const child of node.childNodes) {
           // Pass the highlighted status of the *current* node to its children
           const passHighlightStatusToChild = nodeWasHighlighted || isParentHighlighted;
-          const domElement = buildDomTree(child, parentIframe, passHighlightStatusToChild);
+          const domElement = buildDomTree(child, parentIframe, passHighlightStatusToChild, currentHighlightIndex);
           if (domElement) nodeData.children.push(domElement);
         }
       }

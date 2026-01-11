@@ -1,4 +1,7 @@
+import logging
 from collections.abc import Callable
+
+logger = logging.getLogger(__name__)
 
 from playwright.async_api import Page
 from pydantic import BaseModel, ConfigDict
@@ -23,12 +26,17 @@ class RegisteredAction(BaseModel):
 		skip_keys = ['title']
 		s = f'{self.description}: \n'
 		s += '{' + str(self.name) + ': '
-		s += str(
-			{
-				k: {sub_k: sub_v for sub_k, sub_v in v.items() if sub_k not in skip_keys}
-				for k, v in self.param_model.model_json_schema()['properties'].items()
-			}
-		)
+		try:
+			schema = self.param_model.model_json_schema()
+			s += str(
+				{
+					k: {sub_k: sub_v for sub_k, sub_v in v.items() if sub_k not in skip_keys}
+					for k, v in schema['properties'].items()
+				}
+			)
+		except Exception as e:
+			logger.warning(f"Failed to generate JSON schema for {self.name}: {e}")
+			s += "{}"
 		s += '}'
 		return s
 

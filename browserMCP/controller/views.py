@@ -8,11 +8,11 @@ class GoToUrlAction(BaseModel):
 	url: str
 
 class ClickElementAction(BaseModel):
-	index: int
+	index: str | int
 	xpath: str | None = None
 
 class InputTextAction(BaseModel):
-	index: int
+	index: str | int
 	text: str
 	xpath: str | None = None
 
@@ -91,10 +91,10 @@ class ScrollToTextAction(BaseModel):
 	text: str
 
 class GetDropdownOptionsAction(BaseModel):
-	index: int
+	index: str | int
 
 class SelectDropdownOptionAction(BaseModel):
-	index: int
+	index: str | int
 	text: str
 
 class GoogleSheetsRangeAction(BaseModel):

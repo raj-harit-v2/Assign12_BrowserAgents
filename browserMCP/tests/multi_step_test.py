@@ -38,20 +38,20 @@ async def main() -> None:
 
     await browser_session.start()
     try:
-        # Open Hacker News
-        page = await browser_session.create_new_tab("https://www.inkers.ai/")
+        # Open Google Form
+        page = await browser_session.create_new_tab("https://forms.gle/6Nc6QaaJyDvePxLv7")
         await page.wait_for_load_state("domcontentloaded")
 
         while True:
             # ---- refresh DOM & selector-map via the *public* API ----
             try:
-                # 1️⃣ Pull the fresh state (this populates the internal cache)
+                # 1 Pull the fresh state (this populates the internal cache)
                 state = await browser_session.get_state_summary(
                     cache_clickable_elements_hashes=False
                 )
 
 
-                # 2️⃣ Access the selector-map from the returned summary
+                # 2 Access the selector-map from the returned summary
                 selector_map = state.selector_map
                 page         = await browser_session.get_current_page()
 
@@ -60,7 +60,7 @@ async def main() -> None:
                 # print("DEBUG current url:", page.url)
                 # print("DEBUG selector_map size:", len(selector_map))
             except Exception as exc:
-                print("‼️ get_state_summary() failed:", exc)
+                print(" get_state_summary() failed:", exc)
                 import traceback; traceback.print_exc()
                 break
             # ----------------------------------------------------------------
@@ -100,7 +100,7 @@ async def main() -> None:
                 ActModel    = controller.registry.create_action_model(page=page)
                 action_obj  = ActModel(**{action_name: validated})
             except Exception as exc:
-                print("❌ invalid input:", exc)
+                print("[Error] invalid input:", exc)
                 continue
             # --------------------------------------
 
@@ -111,15 +111,15 @@ async def main() -> None:
                     browser_session = browser_session,
                     page_extraction_llm=None
                 )
-                print("✅ result:", result)
+                print("[Ok] result:", result)
                 page = await browser_session.get_current_page()
                 await page.wait_for_load_state("domcontentloaded")
             except Exception as exc:
-                print("❌ controller error:", exc)
+                print("[Error] controller error:", exc)
             # --------------------------------------
 
     finally:
-        input("\n✋  Press Enter to close the browser...")
+        input("\n  Press Enter to close the browser...")
         await browser_session.stop()
 
 if __name__ == "__main__":

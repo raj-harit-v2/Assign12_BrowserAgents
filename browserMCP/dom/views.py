@@ -67,7 +67,7 @@ class DOMElementNode(DOMBaseNode):
 	is_top_element: bool = False
 	is_in_viewport: bool = False
 	shadow_root: bool = False
-	highlight_index: int | None = None
+	highlight_index: str | int | None = None
 	viewport_coordinates: CoordinateSet | None = None
 	page_coordinates: CoordinateSet | None = None
 	viewport_info: ViewportInfo | None = None
@@ -256,7 +256,7 @@ class DOMElementNode(DOMBaseNode):
 		return None
 
 
-SelectorMap = dict[int, DOMElementNode]
+SelectorMap = dict[str | int, DOMElementNode]
 
 
 @dataclass

@@ -96,7 +96,7 @@ class Controller(Generic[Context]):
 				await page.wait_for_load_state()
 			else:
 				page = await browser_session.create_new_tab(search_url)
-			msg = f'🔍  Searched for "{params.query}" in Google'
+			msg = f'  Searched for "{params.query}" in Google'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
@@ -108,21 +108,21 @@ class Controller(Generic[Context]):
 				await page.wait_for_load_state()
 			else:
 				page = await browser_session.create_new_tab(params.url)
-			msg = f'🔗  Navigated to {params.url}'
+			msg = f'  Navigated to {params.url}'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
 		@self.registry.action('Go back', param_model=NoParamsAction)
 		async def go_back(_: NoParamsAction, browser_session: BrowserSession):
 			await browser_session.go_back()
-			msg = '🔙  Navigated back'
+			msg = '  Navigated back'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
 		# wait for x seconds
 		@self.registry.action('Wait for x seconds default 3')
 		async def wait(seconds: int = 3):
-			msg = f'🕒  Waiting for {seconds} seconds'
+			msg = f'  Waiting for {seconds} seconds'
 			logger.info(msg)
 			await asyncio.sleep(seconds)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
@@ -132,10 +132,26 @@ class Controller(Generic[Context]):
 		async def click_element_by_index(params: ClickElementAction, browser_session: BrowserSession):
 			# Browser is now a BrowserSession itself
 
-			if params.index not in await browser_session.get_selector_map():
-				raise Exception(f'Element with index {params.index} does not exist - retry or use alternative actions')
+			selector_map = await browser_session.get_selector_map()
+			
+			# Handle string/int index flexibility
+			idx = params.index
+			if idx not in selector_map:
+				if isinstance(idx, int) and str(idx) in selector_map:
+					idx = str(idx)
+				elif isinstance(idx, str) and idx.isdigit() and int(idx) in selector_map:
+					idx = int(idx)
+			
+			if idx not in selector_map:
+				# Try refreshing state once if index is missing
+				logger.info(f'[Refreshing] Index {params.index} missing, refreshing state...')
+				await browser_session.get_state_summary(cache_clickable_elements_hashes=False)
+				selector_map = await browser_session.get_selector_map()
+				
+			if idx not in selector_map:
+				raise Exception(f'Element with index {idx} does not exist in current selector_map. Keys: {list(selector_map.keys())[:20]}...')
 
-			element_node = await browser_session.get_dom_element_by_index(params.index)
+			element_node = selector_map[idx]
 			initial_pages = len(browser_session.tabs)
 
 			# if element has file uploader then dont click
@@ -149,9 +165,9 @@ class Controller(Generic[Context]):
 			try:
 				download_path = await browser_session._click_element_node(element_node)
 				if download_path:
-					msg = f'💾  Downloaded file to {download_path}'
+					msg = f'  Downloaded file to {download_path}'
 				else:
-					msg = f'🖱️  Clicked button with index {params.index}: {element_node.get_all_text_till_next_clickable_element(max_depth=2)}'
+					msg = f'  Clicked button with index {params.index}: {element_node.get_all_text_till_next_clickable_element(max_depth=2)}'
 
 				logger.info(msg)
 				logger.debug(f'Element xpath: {element_node.xpath}')
@@ -170,15 +186,30 @@ class Controller(Generic[Context]):
 			param_model=InputTextAction,
 		)
 		async def input_text(params: InputTextAction, browser_session: BrowserSession, has_sensitive_data: bool = False):
-			if params.index not in await browser_session.get_selector_map():
-				raise Exception(f'Element index {params.index} does not exist - retry or use alternative actions')
+			selector_map = await browser_session.get_selector_map()
+			
+			idx = params.index
+			if idx not in selector_map:
+				if isinstance(idx, int) and str(idx) in selector_map:
+					idx = str(idx)
+				elif isinstance(idx, str) and idx.isdigit() and int(idx) in selector_map:
+					idx = int(idx)
 
-			element_node = await browser_session.get_dom_element_by_index(params.index)
+			if idx not in selector_map:
+				# Try refreshing state once if index is missing
+				logger.info(f'[Refreshing] Index {params.index} missing, refreshing state...')
+				await browser_session.get_state_summary(cache_clickable_elements_hashes=False)
+				selector_map = await browser_session.get_selector_map()
+
+			if params.index not in selector_map:
+				raise Exception(f'Element index {params.index} does not exist in current selector_map (size: {len(selector_map)}). Keys: {list(selector_map.keys())[:20]}...')
+
+			element_node = selector_map[idx]
 			await browser_session._input_text_element_node(element_node, params.text)
 			if not has_sensitive_data:
-				msg = f'⌨️  Input {params.text} into index {params.index}'
+				msg = f'  Input {params.text} into index {params.index}'
 			else:
-				msg = f'⌨️  Input sensitive data into index {params.index}'
+				msg = f'  Input sensitive data into index {params.index}'
 			logger.info(msg)
 			logger.debug(f'Element xpath: {element_node.xpath}')
 			return ActionResult(extracted_content=msg, include_in_memory=True)
@@ -206,14 +237,14 @@ class Controller(Generic[Context]):
 			# Wait for tab to be ready and ensure references are synchronized
 			page = await browser_session.get_current_page()
 			await page.wait_for_load_state()
-			msg = f'🔄  Switched to tab {params.page_id}'
+			msg = f'[Refreshing]  Switched to tab {params.page_id}'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
 		@self.registry.action('Open url in new tab', param_model=OpenTabAction)
 		async def open_tab(params: OpenTabAction, browser_session: BrowserSession):
 			await browser_session.create_new_tab(params.url)
-			msg = f'🔗  Opened new tab with {params.url}'
+			msg = f'  Opened new tab with {params.url}'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
@@ -223,7 +254,7 @@ class Controller(Generic[Context]):
 			page = await browser_session.get_current_page()
 			url = page.url
 			await page.close()
-			msg = f'❌  Closed tab #{params.page_id} with url {url}'
+			msg = f'[Error]  Closed tab #{params.page_id} with url {url}'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
@@ -253,12 +284,12 @@ class Controller(Generic[Context]):
 			# template = PromptTemplate(input_variables=['goal', 'page'], template=prompt)
 			# try:
 			# 	output = await page_extraction_llm.ainvoke(template.format(goal=goal, page=content))
-			# 	msg = f'📄  Extracted from page\n: {output.content}\n'
+			# 	msg = f'  Extracted from page\n: {output.content}\n'
 			# 	logger.info(msg)
 			# 	return ActionResult(extracted_content=msg, include_in_memory=True)
 			# except Exception as e:
 			# 	logger.debug(f'Error extracting content: {e}')
-			# 	msg = f'📄  Extracted from page\n: {content}\n'
+			# 	msg = f'  Extracted from page\n: {content}\n'
 			# 	logger.info(msg)
 			# 	return ActionResult(extracted_content=msg)
 
@@ -306,7 +337,7 @@ class Controller(Generic[Context]):
 				logger.debug('Smart scroll failed; used window.scrollBy fallback', exc_info=e)
 
 			amount_str = f'{params.amount} pixels' if params.amount is not None else 'one page'
-			msg = f'🔍 Scrolled down the page by {amount_str}'
+			msg = f' Scrolled down the page by {amount_str}'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
@@ -325,7 +356,7 @@ class Controller(Generic[Context]):
 				logger.debug('Smart scroll failed; used window.scrollBy fallback', exc_info=e)
 
 			amount_str = f'{params.amount} pixels' if params.amount is not None else 'one page'
-			msg = f'🔍 Scrolled up the page by {amount_str}'
+			msg = f' Scrolled up the page by {amount_str}'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
@@ -350,7 +381,7 @@ class Controller(Generic[Context]):
 							raise e
 				else:
 					raise e
-			msg = f'⌨️  Sent keys: {params.keys}'
+			msg = f'  Sent keys: {params.keys}'
 			logger.info(msg)
 			return ActionResult(extracted_content=msg, include_in_memory=True)
 
@@ -379,7 +410,7 @@ class Controller(Generic[Context]):
 						if is_visible and bbox is not None and bbox['width'] > 0 and bbox['height'] > 0:
 							await element.scroll_into_view_if_needed()
 							await asyncio.sleep(0.5)  # Wait for scroll to complete
-							msg = f'🔍  Scrolled to text: {text}'
+							msg = f'  Scrolled to text: {text}'
 							logger.info(msg)
 							return ActionResult(extracted_content=msg, include_in_memory=True)
 
@@ -399,11 +430,17 @@ class Controller(Generic[Context]):
 		@self.registry.action(
 			description='Get all options from a native dropdown',
 		)
-		async def get_dropdown_options(index: int, browser_session: BrowserSession) -> ActionResult:
+		async def get_dropdown_options(index, browser_session: BrowserSession) -> ActionResult:
 			"""Get all options from a native dropdown"""
 			page = await browser_session.get_current_page()
 			selector_map = await browser_session.get_selector_map()
-			dom_element = selector_map[index]
+			idx = index
+			if idx not in selector_map:
+				if isinstance(idx, int) and str(idx) in selector_map:
+					idx = str(idx)
+				elif isinstance(idx, str) and idx.isdigit() and int(idx) in selector_map:
+					idx = int(idx)
+			dom_element = selector_map[idx]
 
 			try:
 				# Frame-aware approach since we know it works
@@ -470,14 +507,20 @@ class Controller(Generic[Context]):
 			description='Select dropdown option for interactive element index by the text of the option you want to select',
 		)
 		async def select_dropdown_option(
-			index: int,
+			index,
 			text: str,
 			browser_session: BrowserSession,
 		) -> ActionResult:
 			"""Select dropdown option by the text of the option you want to select"""
 			page = await browser_session.get_current_page()
 			selector_map = await browser_session.get_selector_map()
-			dom_element = selector_map[index]
+			idx = index
+			if idx not in selector_map:
+				if isinstance(idx, int) and str(idx) in selector_map:
+					idx = str(idx)
+				elif isinstance(idx, str) and idx.isdigit() and int(idx) in selector_map:
+					idx = int(idx)
+			dom_element = selector_map[idx]
 
 			# Validate that we're working with a select element
 			if dom_element.tag_name != 'select':
@@ -764,9 +807,9 @@ class Controller(Generic[Context]):
 
 				# Create descriptive message
 				if params.element_source and params.element_target:
-					msg = f"🖱️ Dragged element '{params.element_source}' to '{params.element_target}'"
+					msg = f" Dragged element '{params.element_source}' to '{params.element_target}'"
 				else:
-					msg = f'🖱️ Dragged from ({source_x}, {source_y}) to ({target_x}, {target_y})'
+					msg = f' Dragged from ({source_x}, {source_y}) to ({target_x}, {target_y})'
 
 				logger.info(msg)
 				return ActionResult(extracted_content=msg, include_in_memory=True)

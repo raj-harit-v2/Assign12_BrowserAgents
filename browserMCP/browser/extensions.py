@@ -33,7 +33,7 @@
 # 	# unzip -d extensionname extensionname.crx
 
 # 	if not manifest_path.exists() and not crx_path.exists():
-# 		logger.info(f'[🛠️] Downloading missing extension {extension["name"]} {extension["webstore_id"]} -> {crx_path}')
+# 		logger.info(f'[] Downloading missing extension {extension["name"]} {extension["webstore_id"]} -> {crx_path}')
 
 # 		# Download crx file from ext.crx_url -> ext.crx_path
 # 		async with aiohttp.ClientSession() as session:
@@ -42,7 +42,7 @@
 # 					async with anyio.open(crx_path, 'wb') as f:
 # 						await f.write(await response.read())
 # 				else:
-# 					logger.warning(f'[⚠️] Failed to download extension {extension["name"]} {extension["webstore_id"]}')
+# 					logger.warning(f'[[Warning]] Failed to download extension {extension["name"]} {extension["webstore_id"]}')
 # 					return False
 
 # 	# Unzip crx file from ext.crx_url -> ext.unpacked_path
@@ -60,11 +60,11 @@
 # 				zf.extractall(unpacked_path)
 # 			stdout, stderr = '', ''
 # 		except Exception as err2:
-# 			logger.error(f'[❌] Failed to install {crx_path}: could not unzip crx', exc_info=(err1, err2))
+# 			logger.error(f'[[Error]] Failed to install {crx_path}: could not unzip crx', exc_info=(err1, err2))
 # 			return False
 
 # 	if not manifest_path.exists():
-# 		logger.error(f'[❌] Failed to install {crx_path}: could not find manifest.json in unpacked_path', stdout, stderr)
+# 		logger.error(f'[[Error]] Failed to install {crx_path}: could not find manifest.json in unpacked_path', stdout, stderr)
 # 		return False
 
 # 	return True
@@ -106,9 +106,9 @@
 # 	ext['version'] = ext['read_version']()
 
 # 	if not ext['version']:
-# 		logger.warning(f'[❌] Unable to detect ID and version of installed extension {pretty_path(ext["unpacked_path"])}')
+# 		logger.warning(f'[[Error]] Unable to detect ID and version of installed extension {pretty_path(ext["unpacked_path"])}')
 # 	else:
-# 		logger.info(f'[➕] Installed extension {ext["name"]} ({ext["version"]})...'.ljust(82) + pretty_path(ext['unpacked_path']))
+# 		logger.info(f'[] Installed extension {ext["name"]} ({ext["version"]})...'.ljust(82) + pretty_path(ext['unpacked_path']))
 
 # 	return ext
 
@@ -304,7 +304,7 @@
 # 		'dispatch_command': dispatch_command,  # trigger an extension keyboard shortcut command
 # 	}
 
-# 	logger.info(f'[➕] Loaded extension {name[:32]} ({version}) {target_type}...'.ljust(82) + target_url)
+# 	logger.info(f'[] Loaded extension {name[:32]} ({version}) {target_type}...'.ljust(82) + target_url)
 # 	existing_extension.update(new_extension)
 
 # 	return new_extension
@@ -312,7 +312,7 @@
 
 # async def get_chrome_extensions_from_persona(CHROME_EXTENSIONS, CHROME_EXTENSIONS_DIR):
 # 	logger.info('*************************************************************************')
-# 	logger.info(f'[⚙️] Installing {len(CHROME_EXTENSIONS)} chrome extensions from CHROME_EXTENSIONS...')
+# 	logger.info(f'[] Installing {len(CHROME_EXTENSIONS)} chrome extensions from CHROME_EXTENSIONS...')
 # 	try:
 # 		# read extension metadata from filesystem (installing from Chrome webstore if extension is missing)
 # 		for extension in CHROME_EXTENSIONS:
@@ -341,7 +341,7 @@
 # 		extensions_dir = CHROME_EXTENSIONS_DIR
 
 # 	if _EXTENSIONS_CACHE is None:
-# 		logger.info(f'[⚙️] Loading {len(extensions)} chrome extensions from CHROME_EXTENSIONS...')
+# 		logger.info(f'[] Loading {len(extensions)} chrome extensions from CHROME_EXTENSIONS...')
 
 # 		# find loaded Extensions at runtime / browser launch time & connect handlers
 # 		# looks at all the open targets for extension service workers / bg pages
@@ -405,9 +405,9 @@
 # 				f'2captcha extension login confirmation dialog never opened, please check its options page manually: {options_url}'
 # 			)
 
-# 		logger.info('[🔑] Configured the 2captcha extension using its options page...')
+# 		logger.info('[] Configured the 2captcha extension using its options page...')
 # 	except Exception as err:
-# 		logger.warning(f'[❌] Failed to configure the 2captcha extension using its options page! {err}')
+# 		logger.warning(f'[[Error]] Failed to configure the 2captcha extension using its options page! {err}')
 
 # 	if page:
 # 		await page.close()
