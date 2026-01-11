@@ -1,3 +1,4 @@
+from rich import print
 import asyncio
 import yaml
 from dotenv import load_dotenv

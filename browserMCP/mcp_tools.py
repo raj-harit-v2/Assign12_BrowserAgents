@@ -406,67 +406,79 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 enhanced_structure = await get_enhanced_page_json(browser_session)
                 content = enhanced_structure.get("content", [])
                 
-                # Find interactive elements that match the label
-                best_match = None
-                match_text = ""
-                match_score = 0
-                from rapidfuzz import process, fuzz
+                def normalize_text(t):
+                    if not t: return ""
+                    import re
+                    return re.sub(r'[*:\s]+', ' ', str(t)).strip().lower()
+
+                norm_target_label = normalize_text(label)
                 
+                from rapidfuzz import process, fuzz
                 candidates = []
                 for i, item in enumerate(content):
                     if item.get("type") == "interactive":
-                        item_text = item.get("text", "")
-                        item_id = item.get("id")
+                        sources = []
+                        if item.get("text"): sources.append(item.get("text"))
+                        if item.get("placeholder"): sources.append(item.get("placeholder"))
+                        if item.get("ariaLabel"): sources.append(item.get("ariaLabel"))
                         
-                        # Check if item text is generic
-                        is_generic = any(g in item_text.lower() for g in ["your answer", "answer", "option"])
+                        proximity_text = ""
+                        for j in range(max(0, i-3), i):
+                            prev = content[j]
+                            if prev.get("type") in ["text", "paragraph", "heading"] and prev.get("content"):
+                                proximity_text = f"{proximity_text} {prev.get('content')}".strip()
                         
-                        # Use the text if available
-                        if item_text:
-                            candidates.append((item_text, item))
+                        if proximity_text:
+                            sources.append(proximity_text)
+                            if item.get("text"):
+                                sources.append(f"{proximity_text} {item.get('text')}")
                         
-                        # Also look at the preceding content item if it's text
-                        if i > 0:
-                            prev_item = content[i-1]
-                            if prev_item.get("type") in ["text", "paragraph", "heading"] and prev_item.get("content"):
-                                label_text = prev_item.get("content")
-                                if not item_text or is_generic:
-                                    if item_text:
-                                        candidates.append((f"{label_text} {item_text}", item))
-                                    else:
-                                        candidates.append((label_text, item))
-                        
-                        # Check following content item
-                        if i < len(content) - 1:
-                            next_item = content[i+1]
-                            if next_item.get("type") in ["text", "paragraph", "heading"] and next_item.get("content"):
-                                label_text = next_item.get("content")
-                                if not item_text or is_generic:
-                                    if item_text:
-                                        candidates.append((f"{item_text} {label_text}", item))
-                                    else:
-                                        candidates.append((label_text, item))
+                        for src in sources:
+                            if src:
+                                candidates.append({
+                                    "norm_text": normalize_text(src),
+                                    "original_text": src,
+                                    "item": item
+                                })
 
                 
+                best_match = None
                 if candidates:
-                    # Sort candidates to prioritize exact text matches
-                    exact_matches = [c for c in candidates if label.lower() == c[0].lower()]
-                    if exact_matches:
-                        best_match = exact_matches[0][1]
-                        match_score = 100
-                        match_text = exact_matches[0][0]
+                    # 1. Look for exact normalized matches
+                    exact = [c for c in candidates if c["norm_text"] == norm_target_label]
+                    if exact:
+                        best_match = exact[0]
                     else:
-                        match_result = process.extractOne(label, [c[0] for c in candidates], scorer=fuzz.WRatio)
-                        if match_result and match_result[1] > 75:
-                            best_match = next(c[1] for c in candidates if c[0] == match_result[0])
-                            match_score = match_result[1]
-                            match_text = match_result[0]
-                
+                        # 2. Look for partial matches (target is in candidate)
+                        partial = [c for c in candidates if norm_target_label in c["norm_text"]]
+                        if partial:
+                            best_match = sorted(partial, key=lambda x: len(x["norm_text"]))[0]
+                        else:
+                            # 3. Fuzzy matching
+                            choices = [c["norm_text"] for c in candidates]
+                            match_result = process.extractOne(norm_target_label, choices, scorer=fuzz.WRatio)
+                            if match_result and match_result[1] > 70:
+                                best_match = next(c for c in candidates if c["norm_text"] == match_result[0])
+
                 if best_match:
-                    idx = best_match["id"]
+                    item = best_match["item"]
+                    idx = item["id"]
+                    role = item.get("role", "").lower()
+                    tag = item.get("tag", "").lower()
+                    
+                    match_info = f"Matched '{label}' to '{best_match['original_text']}' (ID: {idx})"
+                    
+                    if role in ["radio", "checkbox"] or tag in ["select"]:
+                        if tag == "select":
+                            return await handle_tool_call("select_dropdown_option", {"index": idx, "option": text})
+                        else:
+                            input_obj = ClickElementAction(index=idx)
+                            result = await execute_controller_action("click_element_by_index", input_obj)
+                            return [{"type": "text", "text": f"[Ok] {match_info}. Clicked {role} element. Result: {result.content}"}]
+                    
                     input_obj = InputTextAction(index=idx, text=text)
                     result = await execute_controller_action("input_text", input_obj)
-                    return [{"type": "text", "text": f"[Ok] Matched '{label}' to '{match_text}' (Score: {match_score}, ID: {idx}). Result: {result.content}"}]
+                    return [{"type": "text", "text": f"[Ok] {match_info}. Result: {result.content}"}]
 
                 else:
                     return [{"type": "text", "text": f"[Error] Could not find field matching label '{label}'"}]

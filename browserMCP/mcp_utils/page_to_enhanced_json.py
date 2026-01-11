@@ -148,16 +148,19 @@ async def get_enhanced_page_json(browser_session) -> Dict[str, Any]:
                 
                 // Blacklist common meta/legal distraction links and Submit/Clear buttons
                 const lowerText = (elem.textContent || "").toLowerCase();
+                const ariaLabel = (elem.getAttribute('aria-label') || "").toLowerCase();
                 const isMeta = lowerText.includes("report abuse") || 
                                lowerText.includes("privacy policy") || 
                                lowerText.includes("terms of service") ||
                                lowerText.includes("report a problem") ||
                                lowerText.includes("abuse") ||
+                               ariaLabel.includes("report") ||
                                (tagName === 'a' && lowerText.includes('report')) ||
-                               lowerText.includes("clear form");
+                               lowerText.includes("clear form") ||
+                               lowerText.includes("never submit passwords");
                 
-                const isSubmit = (tagName === 'button' || role === 'button' || tagName === 'input') && 
-                                 (lowerText === 'submit' || lowerText === 'send');
+                const isSubmit = (tagName === 'button' || role === 'button' || tagName === 'input' || tagName === 'div') && 
+                                 (lowerText === 'submit' || lowerText === 'send' || ariaLabel === 'submit');
                 
                 if (isMeta || isSubmit) return;
                 
