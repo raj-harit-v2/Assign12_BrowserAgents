@@ -1716,10 +1716,6 @@ class BrowserSession(BaseModel):
 		Handles different types of input fields and ensures proper element state before input.
 		"""
 		try:
-			# Highlight before typing
-			# if element_node.highlight_index is not None:
-			# 	await self._update_state(focus_element=element_node.highlight_index)
-
 			element_handle = await self.get_locate_element(element_node)
 
 			if element_handle is None:
@@ -1734,31 +1730,26 @@ class BrowserSession(BaseModel):
 			except Exception:
 				pass
 
-			# Get element properties to determine input method
-			tag_handle = await element_handle.get_property('tagName')
-			tag_name = (await tag_handle.json_value()).lower()
-			is_contenteditable = await element_handle.get_property('isContentEditable')
-			readonly_handle = await element_handle.get_property('readOnly')
-			disabled_handle = await element_handle.get_property('disabled')
-
-			readonly = await readonly_handle.json_value() if readonly_handle else False
-			disabled = await disabled_handle.json_value() if disabled_handle else False
-
 			# always click the element first to make sure it's in the focus
 			await element_handle.click()
 			await asyncio.sleep(0.1)
 
 			try:
-				if (await is_contenteditable.json_value() or tag_name == 'input') and not (readonly or disabled):
-					await element_handle.evaluate('el => {el.textContent = ""; el.value = "";}')
-					await element_handle.type(text, delay=5)
-				else:
-					await element_handle.fill(text)
+				# Clear input using keyboard events instead of direct JS manipulation
+				# This is much safer for modern frameworks like Google Forms (Angular/React)
+				await element_handle.press('Control+A')
+				await element_handle.press('Backspace')
+				await asyncio.sleep(0.1)
+				
+				# Type naturally
+				await element_handle.type(text, delay=10)
+				
+				# Ensure change events are fired
+				await element_handle.press('Tab')
+				
 			except Exception:
-				# last resort fallback, assume it's already focused after we clicked on it,
-				# just simulate keypresses on the entire page
-				page = await self.get_current_page()
-				await page.keyboard.type(text)
+				# Last resort: Try standard fill which forces value event
+				await element_handle.fill(text)
 
 		except Exception as e:
 			logger.debug(f'[Error]  Failed to input text into element: {repr(element_node)}. Error: {str(e)}')
