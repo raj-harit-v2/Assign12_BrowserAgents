@@ -418,20 +418,19 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 for i, item in enumerate(content):
                     if item.get("type") == "interactive":
                         sources = []
+                        # 1. Primary attributes
                         if item.get("text"): sources.append(item.get("text"))
                         if item.get("placeholder"): sources.append(item.get("placeholder"))
                         if item.get("ariaLabel"): sources.append(item.get("ariaLabel"))
                         
-                        proximity_text = ""
+                        # 2. Proximity - Treat each preceding text node as a separate candidate label
+                        # This prevents concatenating unrelated texts into a "super-label" that matches everything
                         for j in range(max(0, i-3), i):
                             prev = content[j]
                             if prev.get("type") in ["text", "paragraph", "heading"] and prev.get("content"):
-                                proximity_text = f"{proximity_text} {prev.get('content')}".strip()
-                        
-                        if proximity_text:
-                            sources.append(proximity_text)
-                            if item.get("text"):
-                                sources.append(f"{proximity_text} {item.get('text')}")
+                                clean_prev = prev.get("content").strip()
+                                if clean_prev:
+                                    sources.append(clean_prev)
                         
                         for src in sources:
                             if src:
@@ -441,24 +440,36 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                                     "item": item
                                 })
 
-                
                 best_match = None
+                match_score = "None"
+                match_result = (None, 0)
                 if candidates:
                     # 1. Look for exact normalized matches
                     exact = [c for c in candidates if c["norm_text"] == norm_target_label]
                     if exact:
                         best_match = exact[0]
+                        match_score = "Exact"
                     else:
                         # 2. Look for partial matches (target is in candidate)
-                        partial = [c for c in candidates if norm_target_label in c["norm_text"]]
+                        # CRITICAL FIX: Only accept partial match if candidate is not excessively long (noise)
+                        partial = []
+                        for c in candidates:
+                            if norm_target_label in c["norm_text"]:
+                                # Length heuristic: Candidate shouldn't be more than 3x the label (unless label is very short)
+                                if len(c["norm_text"]) < max(len(norm_target_label) * 3, 50):
+                                    partial.append(c)
+                        
                         if partial:
                             best_match = sorted(partial, key=lambda x: len(x["norm_text"]))[0]
+                            match_score = "Partial"
                         else:
-                            # 3. Fuzzy matching
+                            # 3. Fuzzy matching with stricter scorer and threshold
                             choices = [c["norm_text"] for c in candidates]
-                            match_result = process.extractOne(norm_target_label, choices, scorer=fuzz.WRatio)
-                            if match_result and match_result[1] > 70:
+                            # token_sort_ratio ignores word order but requires high similarity
+                            match_result = process.extractOne(norm_target_label, choices, scorer=fuzz.token_sort_ratio)
+                            if match_result and match_result[1] > 80:
                                 best_match = next(c for c in candidates if c["norm_text"] == match_result[0])
+                                match_score = str(match_result[1])
 
                 if best_match:
                     item = best_match["item"]
@@ -466,7 +477,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                     role = item.get("role", "").lower()
                     tag = item.get("tag", "").lower()
                     
-                    match_info = f"Matched '{label}' to '{best_match['original_text']}' (ID: {idx})"
+                    match_info = f"Matched '{label}' to '{best_match['original_text']}' (Score: {match_score}, ID: {idx})"
                     
                     if role in ["radio", "checkbox"] or tag in ["select"]:
                         if tag == "select":
