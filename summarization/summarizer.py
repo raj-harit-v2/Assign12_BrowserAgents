@@ -3,17 +3,14 @@ import os
 import json
 from pathlib import Path
 from utils.utils import log_step, log_error, log_json_block
-try:
-    from google.generativeai import GenerationError as ServerError
-except ImportError:
-    ServerError = Exception
+ServerError = Exception
 import time
 from utils.utils import log_step, log_error, save_final_plan
 from agent.agentSession import SummarizerSnapshot
 from typing import Any, Literal, Optional
 from agent.agentSession import AgentSession
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from agent.model_manager import ModelManager
 
 
@@ -29,7 +26,7 @@ class Summarizer:
         try:
             prompt_template = Path(self.summarizer_prompt_path).read_text(encoding="utf-8")
             full_prompt = (
-                f"Current Time: {datetime.utcnow().isoformat()}\n\n"
+                f"Current Time: {datetime.now(timezone.utc).isoformat()}\n\n"
                 f"{prompt_template.strip()}\n\n"
                 f"{json.dumps(s_input, indent=2)}"
             )
@@ -96,7 +93,7 @@ class Summarizer:
         ctx.attach_summary({"summarizer_summary": summary})
 
         session.status = "success"
-        session.completed_at = datetime.utcnow().isoformat()
+        session.completed_at = datetime.now(timezone.utc).isoformat()
 
         print("\n🔚 Final Summary:\n", summary)
         session.mark_complete(session.perception_snapshots[-1], final_answer=summary)
@@ -106,7 +103,7 @@ class Summarizer:
             "status": "success",
             "final_step_id": ctx.get_latest_node(),
             "reason": "Summarized successfully",
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "original_query": ctx.original_query,
             "final_summary": session.final_summary,
         })

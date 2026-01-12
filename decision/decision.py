@@ -2,10 +2,7 @@ import os
 import json
 from pathlib import Path
 from utils.utils import log_step, log_error, log_json_block
-try:
-    from google.generativeai import GenerationError as ServerError
-except ImportError:
-    ServerError = Exception
+ServerError = Exception
 import re
 from utils.json_parser import parse_llm_json
 from agent.agentSession import DecisionSnapshot
@@ -17,7 +14,7 @@ import asyncio
 from typing import Any, Literal, Optional
 from agent.agentSession import AgentSession
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from agent.model_manager import ModelManager
 
 class Decision:
@@ -108,7 +105,7 @@ class Decision:
 
 def build_decision_input(ctx, query, p_out, strategy):
     return {
-        "current_time": datetime.utcnow().isoformat(),
+        "current_time": datetime.now(timezone.utc).isoformat(),
         "plan_mode": "initial",
         "planning_strategy": strategy,
         "original_query": query,

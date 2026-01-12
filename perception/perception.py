@@ -2,22 +2,11 @@ import os
 import json
 import uuid
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-try:
-    import google.generativeai as genai
-except ImportError:
-    # If the package is not installed, raise a clear error later when used
-    genai = None
 from typing import Optional
-
-try:
-    from google.generativeai import GenerativeModel, GenerationResponse
-    from google.generativeai import GenerationConfig
-    from google.generativeai import GenerationError as ServerError
-except ImportError:
-    # Fallback if the package is not available or import path differs
-    ServerError = Exception
+# genai imports removed - using ModelManager
+ServerError = Exception
 
 from agent.agentSession import AgentSession, PerceptionSnapshot
 from utils.utils import log_step, log_error, log_json_block
@@ -91,7 +80,6 @@ class Perception:
             return output
 
         except Exception as e:
-            import pdb; pdb.set_trace()
             log_error("🛑 EXCEPTION IN PERCEPTION:", e)
             # Fallback output
             fallback_output = {
@@ -121,7 +109,7 @@ class Perception:
 
 def build_perception_input(query, memory, ctx, snapshot_type="user_query"):
     return {
-        "current_time": datetime.utcnow().isoformat(),
+        "current_time": datetime.now(timezone.utc).isoformat(),
         "run_id": f"{ctx.session_id}-P",
         "snapshot_type": snapshot_type,
         "original_query": query,

@@ -87,9 +87,9 @@ class MultiMCP:
                 )
                 self.client_cache[config["id"]] = client
 
-                log_step(f"Scanning tools from: {config['script']} ({transport})", symbol="→ ")
+                log_step(f"Scanning tools from: {config['script']} ({transport})", symbol="-> ")
                 tools = await client.list_tools()
-                log_step(f"Tools received: {[tool.name for tool in tools]}", symbol="→ ")
+                log_step(f"Tools received: {[tool.name for tool in tools]}", symbol="-> ")
                 for tool in tools:
                     self.tool_map[tool.name] = {
                         "config": config,
@@ -100,7 +100,7 @@ class MultiMCP:
                         self.server_tools[server_key] = []
                     self.server_tools[server_key].append(tool)
             except Exception as e:
-                log_step(f"Error initializing MCP server {config['script']}: {e}", symbol="❌")
+                log_step(f"Error initializing MCP server {config['script']}: {e}", symbol="[x]")
 
     async def call_tool(self, tool_name: str, arguments: dict) -> Any:
         entry = self.tool_map.get(tool_name)

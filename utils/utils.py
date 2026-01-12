@@ -5,15 +5,27 @@ from rich.table import Table
 from rich.text import Text
 
 def log_step(title: str, payload=None, symbol: str = ""):
-    print(f"\n[b]{symbol} {title}[/b]", flush=True)
+    try:
+        print(f"\n[b]{symbol} {title}[/b]", flush=True)
+    except UnicodeEncodeError:
+        sanitized_symbol = symbol.encode('ascii', 'replace').decode('ascii')
+        sanitized_title = title.encode('ascii', 'replace').decode('ascii')
+        print(f"\n[b]{sanitized_symbol} {sanitized_title}[/b]", flush=True)
     if payload:
         from pprint import pprint
         pprint(payload)
 
-def log_error(message: str, err: Exception = None):
-    print(f"\n[red][Error] {message}[/red]", flush=True)
-    if err:
-        print(f"[dim]{str(err)}[/dim]", flush=True)
+from typing import Optional
+
+def log_error(message: str, err: Optional[Exception] = None):
+    try:
+        print(f"\n[red][Error] {message}[/red]", flush=True)
+        if err:
+            print(f"[dim]{str(err)}[/dim]", flush=True)
+    except UnicodeEncodeError:
+        print(f"\n[red][Error] {message.encode('ascii', 'replace').decode('ascii')}[/red]", flush=True)
+        if err:
+            print(f"[dim]{str(err).encode('ascii', 'replace').decode('ascii')}[/dim]", flush=True)
 
 def log_json_block(title: str, block):
     from rich.panel import Panel
@@ -51,9 +63,14 @@ def log_json_block(title: str, block):
             lines.append(truncate(obj))
         return "\n".join(lines)
 
-    content = format_block(block)
-    panel = Panel(content, title=f" {title}", title_align="left", border_style="cyan", expand=False)
-    console.print(panel)
+    try:
+        content = format_block(block)
+        panel = Panel(content, title=f" {title}", title_align="left", border_style="cyan", expand=False)
+        console.print(panel)
+    except UnicodeEncodeError:
+        # Fallback to simple print if Rich panel fails due to encoding
+        print(f"\n[cyan]-- {title} --[/cyan]")
+        print(str(block).encode('ascii', 'replace').decode('ascii'))
 
 
 

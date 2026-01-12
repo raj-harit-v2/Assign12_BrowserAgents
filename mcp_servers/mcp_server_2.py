@@ -11,7 +11,10 @@ import faiss
 import numpy as np
 from pathlib import Path
 import requests
-from markitdown import MarkItDown
+try:
+    from markitdown import MarkItDown
+except ImportError:
+    MarkItDown = None
 import time
 from models import AddInput, AddOutput, SqrtInput, SqrtOutput, StringsToIntsInput, StringsToIntsOutput, ExpSumInput, ExpSumOutput, PythonCodeInput, PythonCodeOutput, UrlInput, FilePathInput, MarkdownInput, MarkdownOutput, ChunkListOutput, SearchDocumentsInput
 from tqdm import tqdm
@@ -369,9 +372,13 @@ def process_documents():
 
             else:
                 # Fallback to MarkItDown for other formats
-                converter = MarkItDown()
-                mcp_log("INFO", f"Using MarkItDown fallback for {file.name}")
-                markdown = converter.convert(str(file)).text_content
+                if MarkItDown:
+                    converter = MarkItDown()
+                    mcp_log("INFO", f"Using MarkItDown fallback for {file.name}")
+                    markdown = converter.convert(str(file)).text_content
+                else:
+                    mcp_log("ERROR", f"MarkItDown not available (missing magika?). Cannot process {file.name}")
+                    continue
 
             if not markdown.strip():
                 mcp_log("WARN", f"No content extracted from {file.name}")

@@ -4,13 +4,12 @@ import yaml
 # import requests  # Not needed – Ollama uses aiohttp
 from pathlib import Path
 try:
-    import google.generativeai as genai
+    from google import genai
+    from google.genai import types
 except ImportError:
     genai = None
-try:
-    from google.generativeai import GenerationError as ServerError
-except ImportError:
-    ServerError = Exception
+    types = None
+ServerError = Exception
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -29,13 +28,14 @@ class ModelManager:
         self.model_type = self.model_info["type"]
 
         # [Ok] Gemini initialization with new library
+        # [Ok] Gemini initialization with new google-genai library
         if self.model_type == "gemini":
             api_key = os.getenv("GEMINI_API_KEY")
             if genai:
-                genai.configure(api_key=api_key)
-                self.client = genai.GenerativeModel(self.model_info["model"])
+                self.client = genai.Client(api_key=api_key)
+                self.model_name = self.model_info["model"]
             else:
-                raise ImportError("google-generativeai package not found")
+                raise ImportError("google-genai package not found")
 
     async def generate_text(self, prompt: str) -> str:
         if self.model_type == "gemini":
@@ -47,10 +47,12 @@ class ModelManager:
         raise NotImplementedError(f"Unsupported model type: {self.model_type}")
 
     def _gemini_generate(self, prompt: str) -> str:
-        """Synchronous Gemini generation (wrapped for compatibility)."""
+        """Synchronous Gemini generation using google-genai."""
         try:
-            # Standard synchronous API call
-            response = self.client.generate_content(prompt)
+            response = self.client.models.generate_content(
+                model=self.model_name,
+                contents=prompt
+            )
             return response.text.strip()
 
         except ServerError as e:

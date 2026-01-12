@@ -13,10 +13,15 @@ mcp_servers:
   #   cwd: I:/TSAI/2025/EAG/Session 12/S12/mcp_servers
   #   transport: stdio
   #   description: "Webtools to search internet for queries and fetch content for a specific web page"
-  - id: webbrowsing
-    script: http://localhost:8100/sse  # SSE URL
-    transport: sse
-    description: "Full Browser Access (persistent)"
+  - id: webbrowsing_local
+    script: d:/A1_School_ai_25/001_My_proj_AI/Assign12_BrowserAgents/browserMCP/browser_mcp_stdio.py
+    cwd: d:/A1_School_ai_25/001_My_proj_AI/Assign12_BrowserAgents
+    transport: stdio
+    description: "Full Browser Access (stdio)"
+  # - id: webbrowsing
+  #   script: http://localhost:8100/sse  # SSE URL
+  #   transport: sse
+  #   description: "Full Browser Access (persistent)"
   # - id: mixed
   #   script: mcp_server_4.py
   #   cwd: I:/TSAI/2025/EAG/Session 12/S12/mcp_servers

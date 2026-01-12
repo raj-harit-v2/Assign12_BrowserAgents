@@ -89,10 +89,7 @@ class BrowserAgent:
                         self.history.append({"action": name, "args": args, "result": "Action rejected: Link is meta/legal noise."})
                         continue
 
-                    # PAUSE/CONFIRM: Submit (DO NOT SUBMIT)
-                    if any(x in action_desc for x in ["submit", "send"]):
-                         log_step("[Stopped] PAUSE: SUBMIT DETECTED. Stopping for user inspection.", symbol="[Warning]")
-                         return f"I have filled all the fields and am ready for your inspection. I will NOT submit the form as per your instructions. \n\nHistory Summary:\n{self._get_history_summary()}"
+                    # Removed Submit Safety Pause as per User Request
 
                     # Direct tool call via handle_tool_call (bypass MultiMCP/SSE for standalone reliability)
                     tool_results = await handle_tool_call(name, args)

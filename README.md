@@ -1,9 +1,9 @@
-# S12: Agentic Query Assistant (Antigravity)
+# S12: Agentic Query Assistant
 
 Welcome to **S12**, a powerful agentic AI system designed for complex web navigation, form automation, and multi-source information retrieval.
 
-##  Identity: Antigravity
-This agent operates under the identity of **Antigravity** (often referred to as the **Master** in test scenarios). It is an autonomous agentic system built to solve multi-step reasoning tasks and interact with the web just like a human.
+## 🤖 Identity: Autonomous Browser Agent
+This agent is an autonomous reasoning system built to solve multi-step tasks and interact with the web dynamically. It is designed to be **data-agnostic**, discovering clues and pre-filled information directly from the web page structure.
 
 ## [Start] Getting Started
 
@@ -25,32 +25,31 @@ This agent operates under the identity of **Antigravity** (often referred to as 
    ```
 2. Verify MCP server configurations in `config/mcp_server_config.yaml`.
 
-##  Main Entry Points
+## 🚀 Main Entry Points
 
 ### 1. Interactive Assistant (`main.py`)
-This is the primary way to interact with the system. It runs a persistent session loop where you can ask complex questions, and the agent will use its tools (including the browser) to find answers.
+The primary interactive session loop for complex queries.
 ```bash
 python main.py
 ```
 
 ### 2. Browser Agent Test (`test_browser_agent.py`)
-A specialized script for testing the browser automation capabilities, such as filling out Google Forms and handling randomized field orders.
+A specialized script for testing form automation, dynamic discovery, and post-submission verification.
 ```bash
 python test_browser_agent.py
 ```
 
-##  Core Features
-- **Autonomous Web Navigation**: Powered by Playwright and a specialized Browser Agent.
-- **MCP Integration**: Multi-Agent Control Plane (MCP) for extensible tool usage.
-- **Semantic Form Filling**: Advanced label-to-input mapping for handling complex and randomized web forms.
-- **Persistent Memory**: Uses `MemorySearch` to retrieve relevant context from previous interactions and local documents.
-- **Robust Error Handling**: Built-in reflection and retry logic for recovering from navigation or process errors.
+## ✨ Core Features
+- **Dynamic Discovery Phase**: Scans internal form metadata (`FB_PUBLIC_LOAD_DATA_`) and HTML structures to find hidden clues and pre-filled values.
+- **Semantic Form Filling**: Advanced mapping of intent/clues to form labels, handling randomized field orders effortlessly.
+- **Login Status Awareness**: Detects and reports optional sign-in prompts without interrupting the workflow.
+- **Post-Submission Analysis**: Automatically clicks "View score", switches tabs if necessary, and summarizes the final results (Score, Correct/Incorrect fields).
+- **Security-First Design**: Explicitly rejects interactions with report/abuse links and avoids hardcoded test strings.
+- **Persistent Memory**: Retrieves context from previous sessions and local documents via `MemorySearch`.
 
-##  Example Queries
-- "Go to https://forms.gle/6Nc6QaaJyDvePxLv7 and fill out the form."
-
-- "Summarize this page: https://theschoolof.ai/"
-
+## 📝 Example Queries
+- "Go to https://forms.gle/6Nc6QaaJyDvePxLv7 and fill out the form using dynamic discovery."
+- "Summarize this page and check for any interactive elements: https://theschoolof.ai/"
 
 ---
-*Created by the Antigravity Team.*
+*Developed for advanced agentic coding scenarios.*

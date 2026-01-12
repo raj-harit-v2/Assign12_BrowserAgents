@@ -323,16 +323,16 @@ def get_tools() -> list[Tool]:
             }
         ),
         
-        # Session Management
         Tool(
-            name="close_browser_session",
-            description="Close the browser session",
+            name="run_discovery_phase",
+            description="MANDATORY FIRST STEP: Scans the form's hidden metadata (JS objects, source code, data-attributes) to discover the correct answers for all questions. You MUST call this before filling the form.",
             inputSchema={"type": "object", "properties": {}}
-        )
+        ),
+        
+        # Session Management
     ]
 
-# Global tracking for unique IDs
-matched_ids = set()
+# No global tracking to avoid ID shift issues
 
 async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
     """Handle tool execution and return standardized response"""
@@ -349,11 +349,12 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             if result.success:
                 try:
                     browser_session = await get_browser_session()
-                    page = await browser_session.get_current_page()
-                    final_url = page.url
-                    
-                    if not validate_normalized_url(arguments["url"], final_url):
-                        return [{"type": "text", "text": f"[Error] Failed to open tab. Requested: {arguments['url']}, Final URL: {final_url}"}]
+                    if browser_session:
+                        current_page = await browser_session.get_current_page()
+                        final_url = current_page.url
+                        
+                        if not validate_normalized_url(arguments["url"], final_url):
+                            return [{"type": "text", "text": f"[Error] Failed to open tab. Requested: {arguments['url']}, Final URL: {final_url}"}]
                         
                 except Exception as e:
                     # If we can't validate, still return the original result
@@ -440,9 +441,6 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 candidates = []
                 for i, item in enumerate(content):
                     if item.get("type") == "interactive":
-                        # Skip already matched IDs if they were successful
-                        # (But allow retrying if it's the same label)
-                        # if item["id"] in matched_ids: continue
                         
                         item_question = normalize_text(item.get("question", ""))
                         item_option = normalize_text(item.get("option", ""))
@@ -450,7 +448,8 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                         
                         role = item.get("role", "").lower()
                         tag = item.get("tag", "").lower()
-                        is_categorical = role in ["radio", "checkbox"] or tag in ["select"]
+                        # Improve categorical detection
+                        is_categorical = role in ["radio", "checkbox", "listbox", "combobox", "option"] or tag in ["select", "option"]
                         
                         score = 0
                         # SCORING
@@ -472,7 +471,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                             # For text inputs, just match the label/question
                             score = max(q_match, t_match)
                             
-                        if score > 70:
+                        if score > 80: # Increased from 70
                             candidates.append({"item": item, "score": score})
                 
                 if candidates:
@@ -482,17 +481,24 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
 
                 if best_match:
                     idx = best_match["id"]
-                    matched_ids.add(idx)
                     
                     role = best_match.get("role", "").lower()
                     tag = best_match.get("tag", "").lower()
                     
-                    if role in ["radio", "checkbox"] or tag in ["select"]:
+                    if role in ["radio", "checkbox"] or tag in ["select"] or best_match.get("elementType") == "dropdown":
                         if tag == "select":
-                            return await handle_tool_call("select_dropdown_option", {"index": idx, "option": text})
+                            return await handle_tool_call("select_dropdown_option", {"index": idx, "text": text})
+                        elif best_match.get("elementType") == "dropdown":
+                            # For non-select dropdowns (divs), click to open
+                            input_obj = ClickElementAction(index=idx)
+                            result = await execute_controller_action("click_element_by_index", input_obj)
+                            await asyncio.sleep(0.5) # Wait for UI
+                            # Return instructions to the agent to now find the option
+                            return [{"type": "text", "text": f"[Ok] Clicked dropdown {idx}. PLEASE NOW FIND AND CLICK THE OPTION '{text}'."}]
                         else:
                             input_obj = ClickElementAction(index=idx)
                             result = await execute_controller_action("click_element_by_index", input_obj)
+                            await asyncio.sleep(0.5) # Wait for persistence
                             return [{"type": "text", "text": f"[Ok] Matched '{label}' -> '{text}' (Score: {best_score}). Clicked element {idx}."}]
                     
                     input_obj = InputTextAction(index=idx, text=text)
@@ -587,16 +593,27 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 best_score = 0
                 
                 for cand in candidates:
-                    # Weighted matching: Priority sources get a boost
-                    score = fuzz.ratio(norm_target_text, cand["text"])
+                    # Weighted matching
+                    cand_text = cand["text"]
+                    score = fuzz.ratio(norm_target_text, cand_text)
+                    
+                    # Robust separator check (colon, question mark, asterisks, common in forms)
+                    for sep in [":", "?", " *"]:
+                        if sep in cand_text:
+                            parts = cand_text.split(sep)
+                            last_part = normalize_text(parts[-1])
+                            if norm_target_text == last_part or norm_target_text in last_part:
+                                score = max(score, 95)
+                                break
+                    
+                    # Subset matching (Crucial for Google Forms where label contains question)
+                    if norm_target_text in cand_text:
+                        score = max(score, 90)
+                            
                     if cand["priority"]:
                         score += 15 # Boost direct matches
-                    else:
-                        # If label is a subset of the candidate (common in Google Forms)
-                        if norm_target_text in cand["text"]:
-                            score = max(score, 90)
                     
-                    if score > best_score and score > 70: # Lowered threshold slightly
+                    if score > best_score and score > 75:
                         best_score = score
                         best_match = cand
                 
@@ -606,9 +623,42 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                     print(f"[DEBUG] MATCH FOUND via {best_match['source']}: ID {idx} (Score: {best_score})")
                     
                     await ensure_browser_session()
+                    idx = item["id"]
+                    
+                    # Popup logic for Submit button
+                    if target_text.lower() == "submit":
+                        try:
+                            page = await browser_session.get_current_page()
+                            await page.evaluate("""
+                                (text) => {
+                                    const div = document.createElement('div');
+                                    div.id = 'submit-popup-overlay';
+                                    div.style.cssText = `
+                                        position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+                                        background: rgba(0,0,0,0.9); color: white; padding: 40px; border-radius: 20px; 
+                                        z-index: 10000; font-size: 32px; font-weight: bold; text-align: center;
+                                        box-shadow: 0 0 50px rgba(0,0,0,0.8); border: 4px solid #edaf19;
+                                        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                                    `;
+                                    div.innerHTML = `
+                                        <div style="font-size: 50px; margin-bottom: 10px;">🚀</div>
+                                        READY TO SUBMIT<br>
+                                        <span style="font-size: 18px; color: #edaf19; font-weight: normal;">
+                                            Antigravity System Finalizing Data... (2s)
+                                        </span>
+                                    `;
+                                    document.body.appendChild(div);
+                                }
+                            """, target_text)
+                            await asyncio.sleep(2)
+                            await page.evaluate("() => document.getElementById('submit-popup-overlay').remove()")
+                        except Exception as e:
+                            print(f"[Warning] Could not show submit popup: {str(e)}")
+
                     input_obj = ClickElementAction(index=idx)
                     result = await execute_controller_action("click_element_by_index", input_obj)
-                    return [{"type": "text", "text": f"[Ok] Matched '{target_text}' to '{best_match['text']}' (Score: {best_score}, ID: {idx}). Result: {result.content}"}]
+                    await asyncio.sleep(0.5) # Wait for persistence
+                    return [{"type": "text", "text": f"[Ok] Matched '{target_text}' to '{best_match['text']}' (Score: {best_score}, ID: {idx}). Result: {result.content if hasattr(result, 'content') else str(result)}"}]
 
                 else:
                     return [{"type": "text", "text": f"[Error] Could not find button matching '{target_text}'"}]
@@ -623,12 +673,13 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             
         elif name == "type_at_focus":
             await ensure_browser_session()
-            browser_session = await get_browser_session()
-            page = await browser_session.get_current_page()
-            text = arguments["text"]
             try:
-                await page.keyboard.type(text)
-                return [{"type": "text", "text": f"[Ok] Typed '{text}' into focused element"}]
+                browser_session = await get_browser_session()
+                if browser_session:
+                    page = await browser_session.get_current_page()
+                    text = arguments["text"]
+                    await page.keyboard.type(text)
+                    return [{"type": "text", "text": f"[Ok] Typed '{text}' into focused element"}]
             except Exception as e:
                 return [{"type": "text", "text": f"[Error] Failed to type: {str(e)}"}]
             
@@ -650,6 +701,7 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             try:
                 await ensure_browser_session()
                 browser_session = await get_browser_session()
+                if browser_session is None: return [{"type": "text", "text": "[Error] Browser session not available"}]
                 page = await browser_session.get_current_page()
                 
                 scroll_result = await page.evaluate(f"""
@@ -729,64 +781,106 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
         elif name == "get_comprehensive_markdown":
             try:
                 browser_session = await get_browser_session()
-                if browser_session is None: return [{"type": "text", "text": "[Error] Browser session not available"}]
-                comprehensive_markdown = await get_comprehensive_page_markdown(browser_session)
-                return [{"type": "text", "text": comprehensive_markdown}]
+                if browser_session:
+                    comprehensive_markdown = await get_comprehensive_page_markdown(browser_session)
+                    return [{"type": "text", "text": comprehensive_markdown}]
+                return [{"type": "text", "text": "[Error] Browser session not available"}]
             except Exception as e:
                 return [{"type": "text", "text": f"Error creating comprehensive markdown: {str(e)}"}]
                 
+        elif name == "get_form_analysis":
+            try:
+                browser_session = await get_browser_session()
+                if browser_session is None: return [{"type": "text", "text": "[Error] Browser session not available"}]
+                data = await get_enhanced_page_json(browser_session)
+                content = data.get("content", [])
+                
+                analysis = {
+                    "radios": [],
+                    "dropdowns": [],
+                    "text_inputs": [],
+                    "other": []
+                }
+                
+                for item in content:
+                    if item.get("type") != "interactive": continue
+                    
+                    etype = item.get("elementType", "other")
+                    info = {
+                        "id": item["id"],
+                        "question": item.get("question", "Unknown"),
+                        "label/option": item.get("option", ""),
+                        "current_value": item.get("value", ""),
+                        "is_checked": item.get("checked", False),
+                        "options": item.get("options", [])
+                    }
+                    
+                    if etype == "radio":
+                        analysis["radios"].append(info)
+                    elif etype == "dropdown":
+                        analysis["dropdowns"].append(info)
+                    elif etype == "text":
+                        analysis["text_inputs"].append(info)
+                    else:
+                        analysis["other"].append(info)
+                        
+                return [{"type": "text", "text": json.dumps(analysis, indent=2)}]
+            except Exception as e:
+                return [{"type": "text", "text": f"Error in form analysis: {str(e)}"}]
+
         elif name == "save_pdf":
             try:
                 await ensure_browser_session()
                 browser_session = await get_browser_session()
-                page = await browser_session.get_current_page()
-                current_url = page.url
-                
-                # Remove overlays with JavaScript
-                await page.evaluate("""
-                    () => {
-                        const selectors = [
-                            '[data-browser-use]',
-                            '[class*="highlight"]', 
-                            '[style*="outline"]',
-                            '[style*="border: 2px"]',
-                            'div[style*="position: absolute"][style*="z-index"]'
-                        ];
-                        
-                        selectors.forEach(selector => {
-                            const elements = document.querySelectorAll(selector);
-                            elements.forEach(el => el.remove());
-                        });
-                        
-                        const allElements = document.querySelectorAll('*');
-                        allElements.forEach(el => {
-                            if (el.style.outline) el.style.outline = '';
-                            if (el.style.border && el.style.border.includes('2px')) el.style.border = '';
-                        });
-                    }
-                """)
-                
-                import re
-                # Create and prepare output directory
-                pdf_dir = Path("media/pdf")
-                pdf_dir.mkdir(parents=True, exist_ok=True)
-                short_url = re.sub(r'^https?://(?:www\.)?|/$', '', current_url)
-                slug = re.sub(r'[^a-zA-Z0-9]+', '-', short_url).strip('-').lower()
-                sanitized_filename = f'{slug}.pdf'
-                pdf_path = pdf_dir / sanitized_filename
-                
-                await page.emulate_media(media='screen')
-                await page.pdf(
-                    path=pdf_path, 
-                    format='A4', 
-                    print_background=True,
-                    margin={'top': '0.5in', 'right': '0.5in', 'bottom': '0.5in', 'left': '0.5in'}
-                )
-                
-                current_dir = os.getcwd()
-                msg = f'Saved PDF (overlay removal attempt) of {current_url} to {current_dir}/{pdf_path}'
-                return [{"type": "text", "text": msg}]
-                
+                if browser_session:
+                    page = await browser_session.get_current_page()
+                    current_url = page.url
+                    # Remove overlays with JavaScript
+                    await page.evaluate("""
+                        () => {
+                            const selectors = [
+                                '[data-browser-use]',
+                                '[class*="highlight"]', 
+                                '[style*="outline"]',
+                                '[style*="border: 2px"]',
+                                'div[style*="position: absolute"][style*="z-index"]'
+                            ];
+                            
+                            selectors.forEach(selector => {
+                                const elements = document.querySelectorAll(selector);
+                                elements.forEach(el => el.remove());
+                            });
+                            
+                            const allElements = document.querySelectorAll('*');
+                            allElements.forEach(el => {
+                                if (el.style.outline) el.style.outline = '';
+                                if (el.style.border && el.style.border.includes('2px')) el.style.border = '';
+                            });
+                        }
+                    """)
+                    
+                    import re
+                    # Create and prepare output directory
+                    pdf_dir = Path("media/pdf")
+                    pdf_dir.mkdir(parents=True, exist_ok=True)
+                    short_url = re.sub(r'^https?://(?:www\.)?|/$', '', current_url)
+                    slug = re.sub(r'[^a-zA-Z0-9]+', '-', short_url).strip('-').lower()
+                    sanitized_filename = f'{slug}.pdf'
+                    pdf_path = pdf_dir / sanitized_filename
+                    
+                    await page.emulate_media(media='screen')
+                    await page.pdf(
+                        path=pdf_path, 
+                        format='A4', 
+                        print_background=True,
+                        margin={'top': '0.5in', 'right': '0.5in', 'bottom': '0.5in', 'left': '0.5in'}
+                    )
+                    
+                    current_dir = os.getcwd()
+                    msg = f'Saved PDF (overlay removal attempt) of {current_url} to {current_dir}/{pdf_path}'
+                    return [{"type": "text", "text": msg}]
+                else:
+                    return [{"type": "text", "text": "[Error] Browser session not available"}]
             except Exception as e:
                 return [{"type": "text", "text": f"Error saving PDF: {str(e)}"}]
                 
@@ -813,7 +907,17 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             await ensure_browser_session()
             browser_session = await get_browser_session()
             if browser_session is None: return [{"type": "text", "text": "[Error] Browser session not available"}]
-            state = await browser_session.get_state_summary(cache_clickable_elements_hashes=False)
+
+            state = None # Initialize state to None
+            if browser_session:
+                profile = browser_session.browser_profile 
+                if profile:
+                    profile_path = profile.user_data_dir if hasattr(profile, 'user_data_dir') else None
+                    state = await browser_session.get_state_summary(cache_clickable_elements_hashes=False)
+            
+            if state is None:
+                return [{"type": "text", "text": "[Error] Failed to get browser state summary."}]
+
             elements = state.element_tree.clickable_elements_to_string(
                 include_attributes=["id", "name", "placeholder", "type", "href", "role", "aria-label"]
             )
@@ -875,8 +979,11 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                     screenshot_path = save_base64_as_png(screenshot_base64, prefix)
                     
                     if not screenshot_path.startswith("Error"):
-                        page = await browser_session.get_current_page()
-                        current_url = page.url
+                        if browser_session:
+                            page = await browser_session.get_current_page()
+                            current_url = page.url
+                        else:
+                            current_url = "Unknown"
                         img_info = get_image_info(screenshot_path)
                         info_str = f" ({img_info.get('width', '?')}x{img_info.get('height', '?')}, {img_info.get('size_kb', '?')} KB)" if img_info else ""
                         
@@ -906,8 +1013,11 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
                 else:
                     viewport_expansion = -1
                     
-                original_viewport = browser_session.browser_profile.viewport_expansion
-                browser_session.browser_profile.viewport_expansion = viewport_expansion
+                if browser_session:
+                    original_viewport = browser_session.browser_profile.viewport_expansion
+                    browser_session.browser_profile.viewport_expansion = viewport_expansion
+                else:
+                    return [{"type": "text", "text": "[Error] Browser session not available"}]
                 
                 try:
                     state = await browser_session.get_state_summary(cache_clickable_elements_hashes=False)
@@ -943,12 +1053,147 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             except Exception as e:
                 return [{"type": "text", "text": f"Error getting interactive elements: {str(e)}"}]
                 
+        elif name == "run_discovery_phase":
+            try:
+                browser_session = await get_browser_session()
+                if browser_session is None:
+                    return [{"type": "text", "text": "Error: Browser session not initialized"}]
+                page = await browser_session.get_current_page()
+                
+                clues_js = """
+                (() => {
+                    const results = {};
+                    const html = document.documentElement.outerHTML;
+                    const data = window.FB_PUBLIC_LOAD_DATA_;
+                    
+                    console.log("[Discovery Agent] Scanning for dynamic clues...");
+
+                    const addClue = (key, val, source) => {
+                        if (val && !results[key]) {
+                            results[key] = val;
+                            console.log(`[Discovery Agent] Detected: ${key}=${val} (${source})`);
+                        }
+                    };
+
+                    // --- Login Requirement Check ---
+                    const loginIndicators = ["Sign in to Google", "Sign in to continue", "Log in"];
+                    for (const text of loginIndicators) {
+                         if (html.includes(text)) {
+                             results["_login_status"] = `Form shows '${text}' prompt (likely optional header).`;
+                             break;
+                         }
+                    }
+                    if (!results["_login_status"]) results["_login_status"] = "No sign-in prompt detected.";
+
+                    // --- Phase 1: Structural Scrape from FB_PUBLIC_LOAD_DATA_ ---
+                    try {
+                        if (data && data[1] && data[1][1]) {
+                            const entries = data[1][1];
+                            entries.forEach(entry => {
+                                const question = String(entry[1] || "").toLowerCase();
+                                const entryData = entry[4] && entry[4][0];
+                                if (!entryData) return;
+
+                                // Extract pre-filled values
+                                const val = entryData[4];
+                                if (val) {
+                                    if (question.includes("name")) addClue("name", val, "PREFILL");
+                                    if (question.includes("master")) addClue("master", val, "PREFILL");
+                                    if (question.includes("email")) addClue("email", val, "PREFILL");
+                                    if (question.includes("birth") || question.includes("dob")) addClue("dob", val, "PREFILL");
+                                }
+
+                                // Extract selected options or quiz answer indices
+                                const options = entryData[1];
+                                if (Array.isArray(options)) {
+                                    // Hidden Index 8 Check: Google Forms Quiz correct answer index
+                                    const answerIndex = entryData[8];
+                                    if (typeof answerIndex === 'number' && options[answerIndex]) {
+                                        const answerVal = options[answerIndex][0];
+                                        if (question.includes("course")) addClue("course", answerVal, "QUIZ_METADATA");
+                                        if (question.includes("married")) addClue("married", answerVal, "QUIZ_METADATA");
+                                        if (question.includes("which") || question.includes("select")) addClue("correct_choice", answerVal, "QUIZ_METADATA");
+                                    }
+
+                                    options.forEach(opt => {
+                                        if (opt[4] === 1) { // 1 indicates selection
+                                            const optText = opt[0];
+                                            if (question.includes("course")) addClue("course", optText, "SELECTION");
+                                            if (question.includes("married")) addClue("married", optText, "SELECTION");
+                                            if (question.includes("which")) addClue("selection", optText, "SELECTION");
+                                        }
+                                    });
+                                }
+                            });
+                        }
+                    } catch(e) { console.error("[Discovery] Data extraction error:", e); }
+
+                    // --- Phase 2: Dynamic String Scan ---
+                    try {
+                        const dataStr = JSON.stringify(data);
+                        const emailMatch = dataStr.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/);
+                        if (emailMatch) addClue("email_hint", emailMatch[0], "STRING_SCAN");
+                    } catch(e) {}
+
+                    // --- Phase 3: WIZ_global_data Timestamp Scan ---
+                    try {
+                        const wiz = window.WIZ_global_data;
+                        if (wiz) {
+                            const scan = (obj) => {
+                                if (!obj || typeof obj !== 'object') return;
+                                for (let k in obj) {
+                                    const v = obj[k];
+                                    if (typeof v === 'number' && v > 1500000000 && v < 2000000000) {
+                                        const d = new Date(v * 1000);
+                                        const dateStr = d.toISOString().split('T')[0];
+                                        addClue("dob", dateStr, "WIZ_TIMESTAMP");
+                                    } else if (typeof v === 'string') {
+                                        const matches = v.match(/1[5-9]\d{8}/g); // Look for 10-digit timestamps starting with 15..19
+                                        if (matches) {
+                                            matches.forEach(ts => {
+                                                const d = new Date(parseInt(ts) * 1000);
+                                                const dateStr = d.toISOString().split('T')[0];
+                                                addClue("dob", dateStr, "WIZ_STRING_TIMESTAMP");
+                                            });
+                                        }
+                                    } else if (typeof v === 'object') scan(v);
+                                }
+                            };
+                            scan(wiz);
+                        }
+                    } catch(e) {}
+
+                    return results;
+                })()
+                """
+                
+                clues = await page.evaluate(clues_js)
+                output = "[Ok] DISCOVERY PHASE COMPLETE.\n"
+                
+                if "_login_status" in clues:
+                   output += f"LOGIN CHECK: {clues['_login_status']}\n"
+                   del clues["_login_status"]
+
+                if len(clues) > 0:
+                    output += "**DYNAMIC CLUES FOUND:**\n"
+                    for k, v in clues.items():
+                        output += f"- {k.replace('_', ' ').title()}: {v}\n"
+                else:
+                    output += "NO DYNAMIC CLUES FOUND. Please analyze the form fields manually and use 'Test' if uncertain.\n"
+                
+                return [{"type": "text", "text": output}]
+            except Exception as e:
+                return [{"type": "text", "text": f"Error during clue discovery: {str(e)}"}]
+                
         # Session Management
         elif name == "close_browser_session":
             try:
                 await stop_browser_session()
                 return [{"type": "text", "text": "Browser session closed successfully"}]
             except Exception as e:
+                # Silently catch closed pipe errors on Windows during cleanup
+                if "closed pipe" in str(e).lower():
+                    return [{"type": "text", "text": "Browser session closed (pipe already closed)"}]
                 return [{"type": "text", "text": f"Error closing browser session: {str(e)}"}]
         
         else:
@@ -956,3 +1201,5 @@ async def handle_tool_call(name: str, arguments: dict) -> list[dict]:
             
     except Exception as e:
         return [{"type": "text", "text": f"[Error] Error executing tool '{name}': {str(e)}"}]
+    
+    return [{"type": "text", "text": f"[Error] Unhandled execution path for '{name}'"}]

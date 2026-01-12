@@ -23,7 +23,7 @@ from mcp.server.fastmcp import FastMCP, Context
 from browserMCP.mcp_tools import get_tools, handle_tool_call
 
 # Initialize FastMCP server
-mcp = FastMCP("browser-automation", timeout=30)
+mcp = FastMCP("browser-automation")
 
 # Helper function to create a generic tool wrapper
 async def generic_tool_handler(tool_name: str, ctx: Context, **kwargs) -> str:
@@ -162,6 +162,26 @@ async def take_screenshot(ctx: Context, full_page: bool = False, include_overlay
 async def get_interactive_elements(ctx: Context, viewport_mode: str = "visible", strict_mode: bool = True, structured_output: bool = False) -> str:
     """Get interactive elements with smart viewport and strict filtering"""
     return await generic_tool_handler("get_interactive_elements", ctx, viewport_mode=viewport_mode, strict_mode=strict_mode, structured_output=structured_output)
+
+@mcp.tool()
+async def get_form_analysis(ctx: Context) -> str:
+    """Analyze the current page for form fields and return a structured list of inputs, labels, and types"""
+    return await generic_tool_handler("get_form_analysis", ctx)
+
+@mcp.tool()
+async def run_discovery_phase(ctx: Context) -> str:
+    """Perform a deep scan of the page structure and internal data (FB_PUBLIC_LOAD_DATA_) to find hidden clues, pre-filled values, and login requirements"""
+    return await generic_tool_handler("run_discovery_phase", ctx)
+
+@mcp.tool()
+async def fill_form_field_by_label(ctx: Context, label_text: str, value: str) -> str:
+    """Semantically find a form field by its label text and fill it with the provided value. Handles fuzzy matching and complex structures like Google Forms"""
+    return await generic_tool_handler("fill_form_field_by_label", ctx, label_text=label_text, value=value)
+
+@mcp.tool()
+async def click_button_by_text(ctx: Context, button_text: str) -> str:
+    """Semantically find a button by its text content and click it. Handles various button types and labels"""
+    return await generic_tool_handler("click_button_by_text", ctx, button_text=button_text)
 
 @mcp.tool()
 async def close_browser_session(ctx: Context) -> str:

@@ -22,3 +22,8 @@ wheels/
 # Backup CSV files
 *.2csv
 *V1.csv
+
+# Test and Reference files
+Test_Scripts/
+Test_Logs/
+Reference_md/

@@ -638,8 +638,16 @@ def validate_normalized_url(original_url: str, final_url: str) -> bool:
         if any(indicator in final_url.lower() for indicator in error_indicators):
             return False
         
-        # Check if domains match
-        return original_domain == final_domain or original_domain in final_domain or final_domain in original_domain
+        # Check if domains match or are known redirect partners (e.g., forms.gle -> google.com)
+        if original_domain == final_domain or original_domain in final_domain or final_domain in original_domain:
+            return True
+            
+        # Specific exception for Google Forms shortener
+        if ("forms.gle" in original_domain and "google.com" in final_domain) or \
+           ("google.com" in original_domain and "forms.gle" in final_domain):
+            return True
+            
+        return False
         
     except Exception:
         return False
